@@ -8,6 +8,9 @@ reference/
 scaffold/node_modules/
 scaffold/dist/
 scaffold/src-tauri/target/
+
+# ===== 本机验收临时文件 =====
+scaffold/tests/_*
 scaffold/src-tauri/float-lang/target/
 scaffold/src-tauri/gen/
 
