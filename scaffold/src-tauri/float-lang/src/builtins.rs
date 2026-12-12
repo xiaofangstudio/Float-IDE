@@ -183,7 +183,14 @@ pub fn call_builtin(name: &str, args: &[Value]) -> R<Value> {
         }
         "int" => {
             need(args, 1, "int")?;
-            Ok(Value::Int(int_of(&args[0], "int")?))
+            // 别只说「int 需要整数」——用户传的就是一串文字，得说清是这串文字里没有整数
+            match args[0].as_int() {
+                Some(i) => Ok(Value::Int(i)),
+                None => match &args[0] {
+                    Value::Str(s) => Err(format!("int 转不了 \"{}\"：这串文字里没有整数", s)),
+                    other => Err(format!("int 转不了 {}：不是整数", other.to_display())),
+                },
+            }
         }
         "float" => {
             need(args, 1, "float")?;
@@ -1070,12 +1077,30 @@ pub fn list_method(l: &crate::value::ListRef, name: &str, args: &[Value]) -> R<V
         "remove" => {
             need(args, 1, "remove")?;
             let mut items = l.borrow_mut();
-            let i = int_of(&args[0], "remove")?;
-            let idx = if i < 0 { i + items.len() as i64 } else { i };
-            if idx < 0 || idx as usize >= items.len() {
-                return Err(format!("remove 下标 {} 越界", i));
+            /* 两种用法都认（教程里写的是「按值删」，老脚本里有人拿它当下标删）：
+             * 先按值找，找到就按值删；找不到再看参数是不是合法下标，是就按下标删。
+             * 以前只认下标，`道具.remove("放大镜")` 直接报「remove 需要整数」，
+             * 写游戏用道具那一步必踩。 */
+            if let Some(pos) = items.iter().position(|x| x.deep_eq(&args[0])) {
+                return Ok(items.remove(pos));
             }
-            Ok(items.remove(idx as usize))
+            if let Ok(i) = int_of(&args[0], "remove") {
+                let idx = if i < 0 { i + items.len() as i64 } else { i };
+                if idx < 0 || idx as usize >= items.len() {
+                    return Err(format!(
+                        "remove 找不到 {}，下标 {} 也越界（长度 {}）",
+                        args[0].to_display(),
+                        i,
+                        items.len()
+                    ));
+                }
+                return Ok(items.remove(idx as usize));
+            }
+            Err(format!(
+                "remove 找不到 {}（长度 {}）",
+                args[0].to_display(),
+                items.len()
+            ))
         }
         "index_of" => {
             need(args, 1, "index_of")?;

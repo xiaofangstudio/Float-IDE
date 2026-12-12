@@ -10,7 +10,7 @@ fn main() {
         .parent()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| ".".into());
-    match float_lang::api::run_from(&file, &body, Some(std::path::Path::new(&dir))) {
+    match float_lang::api::run_from_stdin(&file, &body, Some(std::path::Path::new(&dir))) {
         Ok(o) => print!("{}", o.output),
         Err(e) => {
             eprintln!("错误：{}", e.message);

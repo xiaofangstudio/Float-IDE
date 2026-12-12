@@ -9,7 +9,13 @@ rust-version = "1.75"
 
 [lib]
 name = "floatide_lib"
-crate-type = ["rlib"]
+# cdylib 是 Android 要的（libfloatide_lib.so）；rlib 给桌面版自己用。
+crate-type = ["rlib", "cdylib"]
+
+[features]
+# 生产包（含 Android）要内嵌 dist，否则 WebView 会去连 devUrl 127.0.0.1:1430
+custom-protocol = ["tauri/custom-protocol"]
+default = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -18,19 +24,26 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
+# CW Script 的原生内核：IDE 的运行（F5）走这条，比旧解释器快 4~5 倍
+# 手机版（Android）编的就是它：内核本身零依赖，交叉编译过去就能在手机上独立跑工程。
+float-lang = { path = "float-lang" }
+
+# ── 只有桌面才有的那几件（手机版不需要，也不该编进去）──
+# rfd：原生文件对话框；portable-pty：终端；zip：工程导入导出；
+# ureq：取网页；single-instance：多开拦截（手机上一个 App 只有一个实例）。
+[target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = "0.14"
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
-base64 = "0.22"
 portable-pty = "0.8"
-# 取网页 / 发网页 的 HTTP 实现（内核保持零依赖，网络能力在这里注入）
 ureq = "2"
-# CW Script 的原生内核：IDE 的运行（F5）走这条，比旧解释器快 4~5 倍
-float-lang = { path = "float-lang" }
 tauri-plugin-single-instance = "2"
 
 [profile.release]
 opt-level = 2
 lto = false
+# Android 上 .so 不 strip 会从 13MB 涨到 45MB
+strip = true
 
 # Windows 文件关联走系统 API（RegCreateKeyW / SHChangeNotify），不调用 reg.exe
 [target.'cfg(windows)'.dependencies]

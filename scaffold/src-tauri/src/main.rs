@@ -1,5 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+/* 手机版没有 exe 入口：Android 由 libfloatide_lib.so 里的 mobile_entry_point 启动，
+ * 这个 bin 只在桌面编译。留着空 main 是为了 `cargo build --target aarch64-linux-android`
+ * 不因为缺 bin 而报错。 */
+#[cfg(target_os = "android")]
+fn main() {}
+
+#[cfg(not(target_os = "android"))]
 fn main() {
     /* 无界面 MCP 模式：
      *   floatide.exe --mcp 17871 --project D:\proj

@@ -1,7 +1,14 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
 import './styles.css';
+import './mobile/mobile.css';
+import { mountMobile } from './mobile/mount';
+import { isMobileUI } from './mobile/bridge';
+
+/* 手机壳（Android）里只挂手机界面：桌面那套四栏布局在 6 寸屏上没法用。
+ * App（含 Monaco）改成按需 import —— 手机版不下载、不解析那几十万行编辑器代码。
+ * 判断放在挂载前一次性做掉，运行中不会来回切。 */
+const mobile = isMobileUI();
 
 /* 兜底：渲染层一旦崩了，绝不允许只留一片黑屏。
  * 把错误原文直接画在页面上 —— 用户能看到「什么错」，
@@ -36,11 +43,17 @@ if (!el) {
   document.body.innerHTML = '<pre style="padding:24px">找不到 #root 节点，index.html 不完整</pre>';
 } else {
   try {
-    createRoot(el).render(
-      <React.StrictMode>
-        <App />
-      </React.StrictMode>
-    );
+    if (mobile) {
+      mountMobile(el);
+    } else {
+      void import('./App').then((m) => {
+        createRoot(el).render(
+          <React.StrictMode>
+            <m.default />
+          </React.StrictMode>
+        );
+      });
+    }
   } catch (e) {
     showFatal('界面没起来', e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e));
   }

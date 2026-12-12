@@ -126,6 +126,17 @@ pub fn run_from(file: &str, src: &str, base: Option<&Path>) -> FResult<RunOutcom
     vm.run()
 }
 
+/// 命令行跑文件：ask 直接读标准输入（读到 EOF 就报错退出）。
+/// 不开这个的话 ask 一律给空串，`while (…) ask …` 的脚本会在原地空转，
+/// 一个字符都不打印，看起来像「卡死」。
+pub fn run_from_stdin(file: &str, src: &str, base: Option<&Path>) -> FResult<RunOutcome> {
+    crate::host::set_base(base);
+    let chunk = compile_source(file, src, base)?;
+    let mut vm = Vm::new(chunk);
+    vm.set_stdin_mode(true);
+    vm.run()
+}
+
 /// 带预设输入跑：脚本里的 `ask` 依次取用 inputs 里的行。
 pub fn run_source_with_input(src: &str, inputs: Vec<String>) -> FResult<RunOutcome> {
     let base = std::env::current_dir().ok();

@@ -1,0 +1,275 @@
+import random
+
+print("欢迎来到恶魔轮盘")
+ask "请签注生死状"
+str user = ans
+print("1 普通（打三回合）   2 无尽（一直打，越打越狠）")
+ask "选模式"
+int endless = 0
+if (ans == "2")
+    endless = 1
+
+dict rounds = {1:{"shell":3, "item":0}, 2:{"shell":4, "item":2}, 3:{"shell":5, "item":4}}
+list hp_of = [2, 4, 6]
+list item_pool = ["放大镜", "香烟", "啤酒", "手锯", "手铐", "逆变器", "过期药", "一次性手机"]
+dict item_use = {"放大镜": "偷看当前这一发", "香烟": "回 1 点血", "啤酒": "退掉当前这一发", "手锯": "这一枪伤害翻倍", "手铐": "恶魔跳过下一回合", "逆变器": "实弹空包对调", "过期药": "一半回 2 血，一半掉 1 血", "一次性手机": "报出某一发是实是空"}
+
+int round_no = 0
+int lost = 0
+int best = 0
+
+forever
+    round_no++
+    if (endless == 0 && round_no > 3)
+        break
+
+    int n = 2 + round_no
+    int item_n = 1 + floor(round_no / 2)
+    int hp_max = 2 + round_no
+    if (endless == 0)
+        n = rounds[round_no]["shell"]
+        item_n = rounds[round_no]["item"]
+        hp_max = hp_of[round_no - 1]
+    if (n > 12)
+        n = 12
+    if (item_n > 6)
+        item_n = 6
+    if (hp_max > 14)
+        hp_max = 14
+
+    int dealerhp = hp_max
+    int userhp = hp_max
+
+    int live = random.rand(1, n - 1)
+    list chamber = ["实"] * live + ["空"] * (n - live)
+    random.shuffle(chamber)
+
+    list dealer_items = []
+    list user_items = []
+    for i in range(item_n)
+        user_items.push(item_pool[random.rand(0, len(item_pool) - 1)])
+    for i in range(item_n)
+        dealer_items.push(item_pool[random.rand(0, len(item_pool) - 1)])
+
+    dict user_know = {}
+    dict dealer_know = {}
+    int at = 0
+    int turn = 1
+    int sawed = 0
+    int cuffed = 0
+    int cuffed_user = 0
+
+    print("")
+    print("【第 {round_no} 回合】膛内 {n} 发，实弹 {live} 发，双方各 {hp_max} 血")
+    print("你的道具：{user_items}")
+    print("恶魔的道具：{dealer_items}")
+
+    while (userhp > 0 && dealerhp > 0 && at < n)
+        if (turn == 1)
+            if (cuffed_user == 1)
+                cuffed_user = 0
+                print("")
+                print("你被手铐锁在椅子上，这一枪开不了")
+                turn = 2
+                continue
+
+            print("")
+            print("你 {userhp} 血，恶魔 {dealerhp} 血，膛里还剩 {n - at} 发")
+            print("1 打恶魔   2 打自己   3 用道具")
+            ask "你的选择"
+            str pick = ans
+
+            if (pick == "3")
+                if (len(user_items) == 0)
+                    print("你手上没有道具")
+                    continue
+                int k = 1
+                for it in user_items
+                    print("{k}. {it} —— {item_use[it]}")
+                    k++
+                ask "用第几个（0 取消）"
+                int idx = 0
+                try
+                    idx = int(ans)
+                catch e
+                    idx = 0
+                if (idx < 1 || idx > len(user_items))
+                    continue
+                str used = user_items[idx - 1]
+                user_items.remove(used)
+                print("你用了 {used}")
+                if (used == "放大镜")
+                    print("这一发是：{chamber[at]}")
+                    user_know[at] = chamber[at]
+                elif (used == "香烟")
+                    if (userhp < hp_max)
+                        userhp++
+                    print("抽完一根烟，你现在 {userhp} 血")
+                elif (used == "啤酒")
+                    print("退掉一发：{chamber[at]}")
+                    at++
+                elif (used == "手锯")
+                    sawed = 1
+                    print("枪管锯短，下一枪伤害翻倍")
+                elif (used == "手铐")
+                    cuffed = 1
+                    print("恶魔被铐住，下回合跳过")
+                elif (used == "逆变器")
+                    if (chamber[at] == "实")
+                        chamber[at] = "空"
+                    else
+                        chamber[at] = "实"
+                    print("这一发变成了 {chamber[at]}")
+                elif (used == "过期药")
+                    if (random.rand(1, 100) <= 50)
+                        userhp += 2
+                        print("药没过期，你回到 {userhp} 血")
+                    else
+                        userhp--
+                        print("药过期了，你掉到 {userhp} 血")
+                elif (used == "一次性手机")
+                    int leak = random.rand(at, n - 1)
+                    print("电话里说：第 {leak - at + 1} 发是 {chamber[leak]}")
+                    user_know[leak] = chamber[leak]
+                continue
+
+            if (pick != "1" && pick != "2")
+                print("只能选 1、2、3")
+                continue
+
+            int me = 0
+            if (pick == "2")
+                me = 1
+            str bullet = chamber[at]
+            at++
+            int dmg = 1
+            if (sawed == 1)
+                dmg = 2
+                sawed = 0
+            if (me == 0)
+                if (bullet == "实")
+                    dealerhp -= dmg
+                    print("砰！实弹打在恶魔身上，它剩 {dealerhp} 血")
+                else
+                    print("咔，空包")
+                turn = 2
+            else
+                if (bullet == "实")
+                    userhp -= dmg
+                    print("砰！实弹打在自己身上，你剩 {userhp} 血")
+                    turn = 2
+                else
+                    print("咔，空包，枪还在你手里")
+                    turn = 1
+        else
+            print("")
+            if (cuffed == 1)
+                cuffed = 0
+                print("恶魔被手铐铐着，这一回合跳过")
+                turn = 1
+                continue
+
+            if (dealerhp < hp_max && dealer_items.index_of("香烟") >= 0 && random.rand(1, 100) <= 55)
+                dealer_items.remove("香烟")
+                dealerhp++
+                if (dealerhp > hp_max)
+                    dealerhp = hp_max
+                print("恶魔抽了一根烟，回到 {dealerhp} 血")
+
+            if (dealerhp <= hp_max - 2 && dealer_items.index_of("过期药") >= 0 && random.rand(1, 100) <= 35)
+                dealer_items.remove("过期药")
+                if (random.rand(1, 100) <= 50)
+                    dealerhp += 2
+                    if (dealerhp > hp_max)
+                        dealerhp = hp_max
+                    print("恶魔吞了过期药，回到 {dealerhp} 血")
+                else
+                    dealerhp--
+                    print("恶魔吞的过期药过期了，掉到 {dealerhp} 血")
+
+            if (!dealer_know.has(at) && dealer_items.index_of("放大镜") >= 0 && random.rand(1, 100) <= 60)
+                dealer_items.remove("放大镜")
+                dealer_know[at] = chamber[at]
+                print("恶魔拿起放大镜看了看膛口")
+            if (!dealer_know.has(at) && dealer_items.index_of("一次性手机") >= 0 && random.rand(1, 100) <= 40)
+                dealer_items.remove("一次性手机")
+                int peek = random.rand(at, n - 1)
+                dealer_know[peek] = chamber[peek]
+                print("恶魔打了个电话，记下了第 {peek - at + 1} 发")
+
+            if (dealer_know.has(at) && dealer_know[at] == "空" && dealer_items.index_of("啤酒") >= 0 && random.rand(1, 100) <= 50)
+                dealer_items.remove("啤酒")
+                print("恶魔喝掉啤酒，退走一发空包")
+                at++
+                continue
+            if (dealer_know.has(at) && dealer_know[at] == "空" && dealer_items.index_of("逆变器") >= 0 && random.rand(1, 100) <= 45)
+                dealer_items.remove("逆变器")
+                chamber[at] = "实"
+                dealer_know[at] = "实"
+                print("恶魔按了逆变器，空包翻成实弹")
+                continue
+
+            if (dealer_know.has(at) && dealer_know[at] == "实" && dealer_items.index_of("手锯") >= 0 && random.rand(1, 100) <= 60)
+                dealer_items.remove("手锯")
+                sawed = 1
+                print("恶魔锯短了枪管")
+            if (dealer_know.has(at) && dealer_know[at] == "实" && dealer_items.index_of("手铐") >= 0 && random.rand(1, 100) <= 50)
+                dealer_items.remove("手铐")
+                cuffed_user = 1
+                print("恶魔掏出手铐，把你锁住")
+
+            int self_shot = 0
+            if (dealer_know.has(at))
+                if (dealer_know[at] == "空")
+                    self_shot = 1
+            else
+                if (random.rand(1, 100) <= 35)
+                    self_shot = 1
+
+            bullet = chamber[at]
+            at++
+            dmg = 1
+            if (sawed == 1)
+                dmg = 2
+                sawed = 0
+            if (self_shot == 1)
+                if (bullet == "实")
+                    dealerhp -= dmg
+                    print("恶魔对着自己开了一枪……砰！它剩 {dealerhp} 血")
+                    turn = 1
+                else
+                    print("恶魔对着自己开枪，咔，空包，它再来一次")
+                    turn = 2
+            else
+                if (bullet == "实")
+                    userhp -= dmg
+                    print("恶魔朝你开枪，砰！你剩 {userhp} 血")
+                else
+                    print("恶魔朝你开枪，咔，空包")
+                turn = 1
+
+    if (userhp <= 0)
+        print("")
+        print("你倒下了。")
+        lost = 1
+        break
+
+    best = round_no
+    if (dealerhp <= 0)
+        print("")
+        print("第 {round_no} 回合你赢下来了")
+    else
+        print("")
+        print("膛里空了，重新装弹")
+
+print("")
+if (lost == 1)
+    if (endless == 1)
+        if (best > 0)
+            print("无尽模式：你撑到了第 {best} 回合，{user}。")
+        else
+            print("无尽模式：第一回合就倒下了，{user}。")
+    else
+        print("游戏结束：你输了，{user}。")
+else
+    print("三回合全过，{user}，你活着走出了恶魔轮盘。")

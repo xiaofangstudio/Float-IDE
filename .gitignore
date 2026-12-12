@@ -17,6 +17,9 @@ copper_env/bin/ffmpeg/
 copper_env/bin/**/*.old
 copper_env/installer/*-new.exe
 copper_env/share/
+
+# ===== 移动端产物（走 Release，不入库）=====
+release/
 scaffold/src-tauri/float-lang/target/
 scaffold/src-tauri/gen/
 

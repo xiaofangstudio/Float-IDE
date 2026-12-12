@@ -49,9 +49,11 @@ fn base_dir(file: &str) -> Option<std::path::PathBuf> {
 }
 
 /* ── 网络能力注入 ──
- * 内核保持零依赖，取网页/发网页的实际 HTTP 实现由这里挂进去（进程内只挂一次）。 */
+ * 内核保持零依赖，取网页/发网页的实际 HTTP 实现由这里挂进去（进程内只挂一次）。
+ * 手机版不挂：Android 上不让脚本随便往外发请求，缺这个能力比留个半死的通道安全。 */
 static FETCH_INSTALL: std::sync::Once = std::sync::Once::new();
 
+#[cfg(not(target_os = "android"))]
 pub(crate) fn ensure_fetch_installed() {
     FETCH_INSTALL.call_once(|| {
         let agent = ureq::AgentBuilder::new()
@@ -78,6 +80,15 @@ pub(crate) fn ensure_fetch_installed() {
                 }
                 Err(e) => Err(e.to_string()),
             }
+        }));
+    });
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn ensure_fetch_installed() {
+    FETCH_INSTALL.call_once(|| {
+        float_lang::host::set_fetch(std::sync::Arc::new(|_m, _u, _b| {
+            Err("手机版暂不支持脚本联网（取网页 / 发网页）".to_string())
         }));
     });
 }
