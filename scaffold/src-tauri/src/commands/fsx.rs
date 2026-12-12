@@ -84,6 +84,77 @@ pub fn fs_read(path: String) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("读取失败 {}: {}", path, e))
 }
 
+/// 图片预览：读成 data URL，前端 <img src> 直接用。
+/// 走 base64 而不是 asset:// 协议，是为了不动 tauri.conf 的 assetProtocol scope，
+/// 也不让工程目录以外的路径有被页面读到的机会。
+#[derive(Serialize, Clone)]
+pub struct ImgData {
+    pub mime: String,
+    pub b64: String,
+    pub size: u64,
+}
+
+#[tauri::command]
+pub fn fs_read_b64(path: String) -> Result<ImgData, String> {
+    let p = Path::new(&path);
+    let meta = std::fs::metadata(p).map_err(|e| format!("读取失败 {}: {}", path, e))?;
+    // 预览只服务图片，超过 64MB 的直接拒绝，免得把界面拖死
+    if meta.len() > 64 * 1024 * 1024 {
+        return Err(format!("图片太大（{:.1} MB），预览上限 64 MB", meta.len() as f64 / 1048576.0));
+    }
+    let bytes = std::fs::read(p).map_err(|e| format!("读取失败 {}: {}", path, e))?;
+    let ext = p
+        .extension()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "avif" => "image/avif",
+        _ => "application/octet-stream",
+    };
+    Ok(ImgData {
+        mime: mime.to_string(),
+        b64: base64_encode(&bytes),
+        size: meta.len(),
+    })
+}
+
+/// 标准 base64（带 = 填充）。只为预览用，不引 crate。
+fn base64_encode(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    let mut i = 0;
+    while i + 3 <= data.len() {
+        let n = ((data[i] as u32) << 16) | ((data[i + 1] as u32) << 8) | data[i + 2] as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(T[(n >> 6) as usize & 63] as char);
+        out.push(T[n as usize & 63] as char);
+        i += 3;
+    }
+    let rest = data.len() - i;
+    if rest == 1 {
+        let n = (data[i] as u32) << 16;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push('=');
+        out.push('=');
+    } else if rest == 2 {
+        let n = ((data[i] as u32) << 16) | ((data[i + 1] as u32) << 8);
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(T[(n >> 6) as usize & 63] as char);
+        out.push('=');
+    }
+    out
+}
+
 /// 文件版本指纹：修改时间（ms）+ 字节数。前端用来判断磁盘内容是否被外部改动过。
 #[derive(Serialize, Clone, Copy)]
 pub struct FileStat {

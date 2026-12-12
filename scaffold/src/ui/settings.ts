@@ -9,7 +9,9 @@ export type Settings = {
   tabSize: number;
   wordWrap: boolean;
   autoSave: boolean;
-  runMode: 'compile' | 'aot' | 'debug';
+  /** F5 默认运行方式：interpret = 解释运行（字节码 VM，像 Python 一样直接跑），
+   *  aot = 编译运行（编成原生 exe 再跑）。断点调试固定走 F6，不受这里影响。 */
+  runMode: 'interpret' | 'aot';
   /** 紧凑模式：行高、内边距更小，一屏塞更多信息（真 IDE 默认更紧凑） */
   compact: boolean;
   /** 界面动画：面板淡入、按钮悬停位移等 */
@@ -21,6 +23,9 @@ export type Settings = {
   smartComplete: boolean;
   /** 行内续写：行尾空格后给一个词的灰色建议，Tab 接受（本地统计模型给的） */
   inlineSuggest: boolean;
+  /** AI 前台演示：外部 AI 通过 MCP 改工程时，屏幕上画出鼠标、点一下、
+   *  被改的行闪绿/闪红，右下角滚动实况。关掉只是不演，不影响 AI 真的改文件。 */
+  aiStage: boolean;
 };
 
 const KEY = 'float.settings';
@@ -32,12 +37,13 @@ export const DEFAULT_SETTINGS: Settings = {
   tabSize: 4,
   wordWrap: false,
   autoSave: true,
-  runMode: 'compile',
+  runMode: 'interpret',
   compact: false,
   animations: true,
   suggestDocs: true,
   smartComplete: true,
-  inlineSuggest: true
+  inlineSuggest: true,
+  aiStage: true
 };
 
 export function loadSettings(): Settings {
@@ -51,12 +57,15 @@ export function loadSettings(): Settings {
       tabSize: typeof s.tabSize === 'number' ? Math.min(8, Math.max(2, s.tabSize)) : DEFAULT_SETTINGS.tabSize,
       wordWrap: typeof s.wordWrap === 'boolean' ? s.wordWrap : DEFAULT_SETTINGS.wordWrap,
       autoSave: typeof s.autoSave === 'boolean' ? s.autoSave : DEFAULT_SETTINGS.autoSave,
-      runMode: s.runMode === 'debug' ? 'debug' : (s.runMode === 'aot' ? 'aot' : 'compile'),
+      /* 老版本存的是 compile / aot / debug：compile 与 debug 都归到解释运行。
+         aot 保持不变。 */
+      runMode: s.runMode === 'aot' ? 'aot' : 'interpret',
       compact: typeof s.compact === 'boolean' ? s.compact : DEFAULT_SETTINGS.compact,
       animations: typeof s.animations === 'boolean' ? s.animations : DEFAULT_SETTINGS.animations,
       suggestDocs: typeof s.suggestDocs === 'boolean' ? s.suggestDocs : DEFAULT_SETTINGS.suggestDocs,
       smartComplete: typeof s.smartComplete === 'boolean' ? s.smartComplete : DEFAULT_SETTINGS.smartComplete,
-      inlineSuggest: typeof s.inlineSuggest === 'boolean' ? s.inlineSuggest : DEFAULT_SETTINGS.inlineSuggest
+      inlineSuggest: typeof s.inlineSuggest === 'boolean' ? s.inlineSuggest : DEFAULT_SETTINGS.inlineSuggest,
+      aiStage: typeof s.aiStage === 'boolean' ? s.aiStage : DEFAULT_SETTINGS.aiStage
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

@@ -98,6 +98,17 @@ pub const NAMESPACES: &[(&str, &[&str])] = &[
     ),
     ("re", &["findall", "match", "search", "test", "replace", "split", "escape"]),
     (
+        // math.xxx：和全局的 sin/cos/sqrt 是同一批实现，只是给了个命名空间，写长脚本更好读
+        "math",
+        &[
+            "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sqrt", "sqrt2", "isqrt",
+            "pow", "exp", "expm1", "log", "log2", "log10", "log1p", "hypot", "trunc", "sign",
+            "abs", "floor", "ceil", "round", "min", "max", "gcd", "lcm", "factorial", "comb",
+            "perm", "degrees", "radians", "isfinite", "isinf", "isnan", "near", "clamp", "lerp",
+            "mix", "smoothstep", "fract", "wrap", "step", "pi", "e", "tau",
+        ],
+    ),
+    (
         "net",
         &["fetch", "post", "request", "download", "encode", "decode", "query", "listen", "server_close", "ip"],
     ),
@@ -105,7 +116,17 @@ pub const NAMESPACES: &[(&str, &[&str])] = &[
 
 /// 这个命名空间存不存在
 pub fn is_namespace(ns: &str) -> bool {
-    NAMESPACES.iter().any(|(n, _)| *n == ns)
+    if NAMESPACES.iter().any(|(n, _)| *n == ns) {
+        return true;
+    }
+    // 内置的图形库：CMO 做片子，COGAME 做 2D 游戏
+    #[cfg(windows)]
+    {
+        if ns == "cmo" || ns == "cogame" {
+            return true;
+        }
+    }
+    false
 }
 
 /// 把 `os.readfile` 变成一个 `&'static str`（Value::Native 要的就是它）。
@@ -134,7 +155,19 @@ pub fn is_fn(full: &str) -> bool {
     let Some((ns, f)) = full.split_once('.') else {
         return false;
     };
-    NAMESPACES.iter().any(|(n, fs)| *n == ns && fs.contains(&f))
+    if NAMESPACES.iter().any(|(n, fs)| *n == ns && fs.contains(&f)) {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        if ns == "cmo" && crate::cmo::FUNCS.contains(&f) {
+            return true;
+        }
+        if ns == "cogame" && crate::cogame::FUNCS.contains(&f) {
+            return true;
+        }
+    }
+    false
 }
 
 /* ───────────────────────── 入口 ───────────────────────── */
@@ -150,10 +183,80 @@ pub fn call(name: &str, args: &[Value]) -> Option<R<Value>> {
         ("random", f) => random(f, args),
         ("ui", f) => ui(f, args),
         ("re", f) => re(f, args),
+        ("math", f) => math(f, args),
         ("net", f) => net(f, args),
+        #[cfg(windows)]
+        ("cmo", f) => crate::cmo::call(f, args),
+        #[cfg(windows)]
+        ("cogame", f) => crate::cogame::call(f, args),
         _ => return None,
     };
     Some(r)
+}
+
+/* ═════════════════════════ math ═════════════════════════ */
+
+/// `math.xxx`：绝大多数直接转发到全局内建，只有几个是这里补的（clamp/lerp/…）。
+fn math(f: &str, args: &[Value]) -> R<Value> {
+    match f {
+        "clamp" => {
+            need(args, 3, "math.clamp")?;
+            let x = num(&args[0], "math.clamp")?;
+            let lo = num(&args[1], "math.clamp")?;
+            let hi = num(&args[2], "math.clamp")?;
+            Ok(Value::Float(if x < lo { lo } else if x > hi { hi } else { x }))
+        }
+        "lerp" | "mix" => {
+            need(args, 3, "math.lerp")?;
+            let a = num(&args[0], "math.lerp")?;
+            let b = num(&args[1], "math.lerp")?;
+            let t = num(&args[2], "math.lerp")?;
+            Ok(Value::Float(a + (b - a) * t))
+        }
+        "fract" => {
+            need(args, 1, "math.fract")?;
+            let x = num(&args[0], "math.fract")?;
+            Ok(Value::Float(x - x.floor()))
+        }
+        "wrap" => {
+            need(args, 3, "math.wrap")?;
+            let x = num(&args[0], "math.wrap")?;
+            let lo = num(&args[1], "math.wrap")?;
+            let hi = num(&args[2], "math.wrap")?;
+            let span = hi - lo;
+            if span <= 0.0 {
+                return Err("math.wrap 的区间要递增".into());
+            }
+            let mut v = (x - lo) % span;
+            if v < 0.0 {
+                v += span;
+            }
+            Ok(Value::Float(lo + v))
+        }
+        "step" => {
+            need(args, 2, "math.step")?;
+            let edge = num(&args[0], "math.step")?;
+            let x = num(&args[1], "math.step")?;
+            Ok(Value::Float(if x < edge { 0.0 } else { 1.0 }))
+        }
+        "smoothstep" => {
+            need(args, 3, "math.smoothstep")?;
+            let e0 = num(&args[0], "math.smoothstep")?;
+            let e1 = num(&args[1], "math.smoothstep")?;
+            let x = num(&args[2], "math.smoothstep")?;
+            let t = if (e1 - e0).abs() < 1e-12 {
+                0.0
+            } else {
+                ((x - e0) / (e1 - e0)).clamp(0.0, 1.0)
+            };
+            Ok(Value::Float(t * t * (3.0 - 2.0 * t)))
+        }
+        "pi" => Ok(Value::Float(std::f64::consts::PI)),
+        "e" => Ok(Value::Float(std::f64::consts::E)),
+        "tau" => Ok(Value::Float(std::f64::consts::TAU)),
+        // 其余都是全局内建的同名函数，直接转发，行为逐字节一致
+        other => crate::builtins::call_builtin(other, args),
+    }
 }
 
 /* ═════════════════════════ 1. os ═════════════════════════ */

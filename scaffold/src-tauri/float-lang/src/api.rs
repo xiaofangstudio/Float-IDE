@@ -154,7 +154,7 @@ pub fn run_blocking(
     base: Option<&Path>,
     inputs: Vec<String>,
     overlay: std::collections::HashMap<String, String>,
-    input_cb: Box<dyn FnMut(&str) -> String>,
+    input_cb: Box<dyn FnMut(&str, &str) -> String>,
 ) -> FResult<RunOutcome> {
     // 新的一轮开始：清掉上一轮可能留下的"停止"标记
     crate::cancel::clear_stop();

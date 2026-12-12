@@ -746,6 +746,106 @@ fn safe_join(root: &str, rel: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
+/* ── AI 前台演示：把「AI 动了什么」实时播给用户看 ──
+ * 每次 MCP 写盘都会 emit 一条 ai:op，界面据此画假鼠标、点一下、再把改动行标红标绿。
+ * 只发「改了哪几行」这种最小信息，文件内容不往外抛。 */
+
+/// 行级 diff：返回 (新增行号, 删除行号)，行号从 1 开始。
+/// 行数乘积过大时退化成「公共前缀/后缀 + 中间整体替换」，够演示用且不卡。
+fn line_diff(old: &str, new: &str) -> (Vec<u32>, Vec<u32>) {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    let (n, m) = (a.len(), b.len());
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    if n == 0 {
+        added.extend(1..=m as u32);
+        return (added, removed);
+    }
+    if m == 0 {
+        removed.extend(1..=n as u32);
+        return (removed, added);
+    }
+    if (n as u64) * (m as u64) > 6_000_000 {
+        let mut p = 0;
+        while p < n && p < m && a[p] == b[p] {
+            p += 1;
+        }
+        let (mut sa, mut sb) = (n, m);
+        while sa > p && sb > p && a[sa - 1] == b[sb - 1] {
+            sa -= 1;
+            sb -= 1;
+        }
+        for i in p..sa {
+            removed.push(i as u32 + 1);
+        }
+        for i in p..sb {
+            added.push(i as u32 + 1);
+        }
+        return (added, removed);
+    }
+    // 经典 LCS 表（u32 省内存），从右下角回溯
+    let w = m + 1;
+    let mut dp = vec![0u32; (n + 1) * w];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            dp[i * w + j] = if a[i] == b[j] {
+                dp[(i + 1) * w + j + 1] + 1
+            } else {
+                dp[(i + 1) * w + j].max(dp[i * w + j + 1])
+            };
+        }
+    }
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < n && j < m {
+        if a[i] == b[j] {
+            i += 1;
+            j += 1;
+        } else if dp[(i + 1) * w + j] >= dp[i * w + j + 1] {
+            removed.push(i as u32 + 1);
+            i += 1;
+        } else {
+            added.push(j as u32 + 1);
+            j += 1;
+        }
+    }
+    while i < n {
+        removed.push(i as u32 + 1);
+        i += 1;
+    }
+    while j < m {
+        added.push(j as u32 + 1);
+        j += 1;
+    }
+    (added, removed)
+}
+
+/// 发一条 ai:op 事件（界面不在线时静默跳过）
+fn emit_ai_op(
+    app: Option<&AppHandle>,
+    op: &str,
+    path: &str,
+    added: &[u32],
+    removed: &[u32],
+    note: &str,
+) {
+    let Some(app) = app else { return };
+    let payload = json!({
+        "op": op,
+        "path": path,
+        "added": added,
+        "removed": removed,
+        "addedCount": added.len(),
+        "removedCount": removed.len(),
+        "note": note,
+        "ts": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    });
+    let _ = app.emit("ai:op", payload);
+}
+
 fn call_tool(
     name: &str,
     args: &Value,
@@ -795,8 +895,19 @@ fn call_tool(
                     if let Some(parent) = f.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }
+                    // 写之前先留一份旧的，写完算行级 diff 给前台演示用
+                    let before = std::fs::read_to_string(&f).unwrap_or_default();
                     match atomic_write(&f, &c) {
                         Ok(_) => {
+                            let (added, removed) = line_diff(&before, &c);
+                            emit_ai_op(
+                                app,
+                                if before.is_empty() { "create_file" } else { "write_file" },
+                                &p,
+                                &added,
+                                &removed,
+                                &format!("{} 字节", c.len()),
+                            );
                             push(format!("write_file {p} ({} 字节)", c.len()));
                             ok_text(format!("已写入 {p}（{} 字节）", c.len()))
                         }
@@ -842,6 +953,8 @@ fn call_tool(
                         let content = s("content").unwrap_or_default();
                         match atomic_write(&f, &content) {
                             Ok(_) => {
+                                let all: Vec<u32> = (1..=content.lines().count().max(1) as u32).collect();
+                                emit_ai_op(app, "create_file", &p, &all, &[], &format!("{} 字节", content.len()));
                                 push(format!("create_file {p} ({} 字节)", content.len()));
                                 ok_text(format!("已创建 {p}"))
                             }
@@ -866,6 +979,7 @@ fn call_tool(
                         };
                         match r {
                             Ok(_) => {
+                                emit_ai_op(app, "delete_file", &p, &[], &[], "");
                                 push(format!("delete_file {p}"));
                                 ok_text(format!("已删除 {p}"))
                             }
@@ -889,6 +1003,7 @@ fn call_tool(
                         }
                         match std::fs::rename(&sf, &st) {
                             Ok(_) => {
+                                emit_ai_op(app, "rename_file", &format!("{from} → {to}"), &[], &[], "");
                                 push(format!("rename_file {from} -> {to}"));
                                 ok_text(format!("已改名 {from} → {to}"))
                             }
@@ -946,6 +1061,7 @@ fn call_tool(
             let force = args.get("forceRebuild").and_then(|v| v.as_bool()).unwrap_or(false);
             let timeout_ms = args.get("timeoutMs").and_then(|v| v.as_u64()).unwrap_or(0);
             push(format!("run {p} ({mode})"));
+            emit_ai_op(app, "run", &p, &[], &[], &mode);
             let r = if mode == "aot" {
                 exec_aot(&abs, &inputs, force, timeout_ms)
             } else {
@@ -1385,7 +1501,7 @@ fn exec_vm(file: &Path, inputs: &[String], timeout_ms: u64) -> Result<Value, Str
                 base.as_deref(),
                 ins,
                 Default::default(),
-                Box::new(move |_p: &str| q.next().unwrap_or_default()),
+                Box::new(move |_p: &str, _o: &str| q.next().unwrap_or_default()),
             );
             // 结果里有 Rc，不能跨线程搬：在这里就转成纯 JSON 再交回去。
             match r {

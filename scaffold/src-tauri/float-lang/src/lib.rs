@@ -22,7 +22,22 @@ pub mod ast;
 pub mod bigint;
 pub mod builtins;
 pub mod cancel;
+/// CMO（Copper Motion）：场景 → MP4。图形底座只在 Windows 上编。
+#[cfg(windows)]
+pub mod cmo;
+/// COGAME 2D：窗口 + 帧循环 + 输入。
+#[cfg(windows)]
+pub mod cogame;
+/// Windows 原生绘制底座（窗口 / DIB / GDI / ffmpeg 管道）。
+#[cfg(windows)]
+pub mod gfx;
+/// 软件 3D：矩阵 + 光栅 + z-buffer（COGAME 3D 与 CMO 的 3D 舞台共用）。
+#[cfg(windows)]
+pub mod g3;
 
+/// 图片解码：位图交给 ffmpeg，SVG 走自带的迷你光栅器。
+#[cfg(windows)]
+pub mod img;
 /// float-lang crate 的绝对路径：IDE 在自己的进程里 AOT 时要用它做依赖路径。
 pub const MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 pub mod bytecode;

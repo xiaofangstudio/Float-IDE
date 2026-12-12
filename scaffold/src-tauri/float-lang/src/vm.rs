@@ -257,9 +257,16 @@ pub struct Vm {
     need_input: bool,
     /// 阻塞式输入回调：ask 没有预设输入时调它拿答案（回调自己负责等界面输入）。
     /// 有它时 VM 在同一次 run 里继续跑，不做「补输入重跑」——副作用只发生一次。
-    input_cb: Option<Box<dyn FnMut(&str) -> String>>,
+    /// 第二个参数是**此刻已经打印出来的全部输出**：界面要先把这段贴上控制台，
+    /// 再显示提问，否则 ask 会跑到前面那些 print 的前面（IDE 里真的发生过）。
+    input_cb: Option<Box<dyn FnMut(&str, &str) -> String>>,
     /// 计时器基准（毫秒）：time read 报的是距这里的秒数
     time_base: f64,
+    /// 最近一次「字典里没有这个键、于是拿到 null」的出处（已经带行号）。
+    /// 缺键给 null 是 Copper 的既定语义（脏 JSON 不该把脚本炸死），但这个 null
+    /// 一路飘到后面参与运算时，报「null 不是数字」等于没说 —— 把出处贴上去，
+    /// 用户才能一眼看出是第几行取错了键。
+    null_from: Option<String>,
 }
 
 impl Vm {
@@ -301,6 +308,39 @@ impl Vm {
             need_input: false,
             input_cb: None,
             time_base: now_millis(),
+            null_from: None,
+        }
+    }
+
+    /// 记下「这一行取的键不存在」，供后面 null 参与运算时报错带出处
+    fn note_missing_key(&mut self, ip: usize, obj: &Value, idx: &Value) {
+        let d = match obj {
+            Value::Dict(d) => d,
+            _ => return,
+        };
+        let key = key_text(idx);
+        let borrow = d.borrow();
+        if borrow.get(key.as_ref()).is_some() {
+            return;
+        }
+        // 键列出来前几个就够定位了，几百个键的字典全打印反而看不清
+        let mut names: Vec<String> = borrow.keys().iter().take(8).map(|k| format!("\"{}\"", k)).collect();
+        if borrow.keys().len() > names.len() {
+            names.push(format!("…共 {} 个", borrow.keys().len()));
+        }
+        let where_ = if names.is_empty() { String::new() } else { format!("（有 {}）", names.join("、")) };
+        self.null_from = Some(format!(
+            "第 {} 行：取字典键 \"{}\"，字典里没有它{}",
+            self.line_of(ip),
+            key,
+            where_
+        ));
+    }
+
+    fn null_note(&self) -> String {
+        match &self.null_from {
+            Some(w) => format!(" —— 这个 null 来自{}", w),
+            None => String::new(),
         }
     }
 
@@ -393,7 +433,8 @@ impl Vm {
 
     /// 装一个阻塞式输入回调。设置了它，ask 就在同一次运行里同步等答案，
     /// 不再需要「补一条输入从头重跑」。
-    pub fn set_input_cb(&mut self, cb: Box<dyn FnMut(&str) -> String>) {
+    /// 回调第二个参数是当时的完整输出快照（界面用它先把输出刷出来，再显示提问）。
+    pub fn set_input_cb(&mut self, cb: Box<dyn FnMut(&str, &str) -> String>) {
         self.input_cb = Some(cb);
     }
 
@@ -474,6 +515,11 @@ impl Vm {
     /// 不然光维护这个字段就能把 fib 拖慢三成。
     fn err_at(&self, ip: usize, msg: impl Into<String>) -> FloatError {
         let mut msg = msg.into();
+        // null 一路飘到运算/参数检查才炸时，光说「null 不是数字」等于没说。
+        // 把「这个 null 是第几行取哪个不存在的键拿到的」贴上去，一次定位。
+        if msg.contains("null") && self.null_from.is_some() {
+            msg.push_str(&self.null_note());
+        }
         let line = self.line_of(ip);
         if line > 0 {
             let (fname, local) = self.origin(line);
@@ -1786,6 +1832,7 @@ impl Vm {
                     let idx = take(sptr, sp);
                     sp -= 1;
                     let obj = take(sptr, sp);
+                    self.note_missing_key(ip, &obj, &idx);
                     let v = match index_get(&obj, &idx) {
                         Ok(v) => v,
                         Err(m) => return Err(self.err_at(ip, m)),
@@ -1984,10 +2031,14 @@ impl Vm {
                         self.input_pos += 1;
                         v
                     } else if self.input_cb.is_some() {
-                        // 阻塞式：回调负责把提问交给界面并等到答案，VM 状态原样继续跑
+                        // 阻塞式：回调负责把提问交给界面并等到答案，VM 状态原样继续跑。
+                        /* 顺手把「到这一行为止已经打出来的东西」一起交出去：
+                         * 界面要在弹出提问之前先把这些内容贴到控制台，
+                         * 否则 ask 会插到前面那些 print 前面（第 3 行 print 被第 4 行 ask 顶掉）。
+                         * 这里 clone 一份快照，VM 自己的 out 不动——最终结果里还要完整一份。 */
                         let prompt = self.prompt_text();
-                        // is_some 已确认，这里 unwrap 不会 panic；先借 prompt 再借 cb，避免同时借 self
-                        (self.input_cb.as_mut().unwrap())(&prompt)
+                        let so_far = self.out.clone();
+                        (self.input_cb.as_mut().unwrap())(&prompt, &so_far)
                     } else if self.stdin_mode {
                         // 命令行：直接读一行（和 AOT 的 ask_line 同一口径）。
                         // 读到 EOF 就是"没答案了"——报错退出，跟 python 的 ctrl-D 一个意思，
@@ -2615,6 +2666,51 @@ pub fn arith(op: Op, a: &Value, b: &Value) -> Result<Value, String> {
             return Ok(Value::string(s.repeat(times)));
         }
     }
+    /* 列表：`a + b` 拼接、`列表 * 整数` / `整数 * 列表` 重复。
+     * Python 里拼牌堆就是 `["实"]*live + ["空"]*(n-live)`，Copper 原来会报
+     * 「["实"] 不是数字」——脚本能写出来却跑不动，等于逼用户手写循环。 */
+    if op == Op::Add {
+        if let (Value::List(la), Value::List(lb)) = (a, b) {
+            if !std::rc::Rc::ptr_eq(la, lb) {
+                let (head, extra) = {
+                    let x = la.borrow();
+                    let y = lb.borrow();
+                    (x.clone(), y.len())
+                };
+                crate::limits::guard_list(head.len(), extra)?;
+                let mut out = head;
+                {
+                    let y = lb.borrow();
+                    out.extend(y.iter().cloned());
+                }
+                return Ok(Value::List(Rc::new(std::cell::RefCell::new(out))));
+            }
+        }
+    }
+    if op == Op::Mul {
+        let reps = |v: &Value| -> Option<usize> {
+            match v {
+                Value::Int(n) => Some((*n).max(0) as usize),
+                Value::Float(f) if *f == f.trunc() => Some((*f).max(0.0) as usize),
+                _ => None,
+            }
+        };
+        let pair = match (a, b) {
+            (Value::List(l), other) => reps(other).map(|n| (l, n)),
+            (other, Value::List(l)) => reps(other).map(|n| (l, n)),
+            _ => None,
+        };
+        if let Some((l, times)) = pair {
+            let src = l.borrow().clone();
+            crate::limits::guard_list(0, src.len().saturating_mul(times))?;
+            let mut out = Vec::with_capacity(src.len().saturating_mul(times));
+            for _ in 0..times {
+                out.extend(src.iter().cloned());
+            }
+            return Ok(Value::List(Rc::new(std::cell::RefCell::new(out))));
+        }
+    }
+
     if let (Value::Int(x), Value::Int(y)) = (a, b) {
         let (x, y) = (*x, *y);
         return Ok(match op {

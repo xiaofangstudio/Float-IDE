@@ -34,7 +34,7 @@ fn f5_内核能带着ask把方岛物语跑起来() {
         path.parent(),
         vec![],
         std::collections::HashMap::new(),
-        Box::new(move |prompt: &str| {
+        Box::new(move |prompt: &str, _out: &str| {
             // 第一次（标题页）选 1 进游戏，之后一律「退出」，靠游戏自己的退路收尾
             if first2.fetch_add(1, Ordering::SeqCst) == 0 {
                 assert!(prompt.contains('＞'), "标题页的提问应该带提示符：{prompt}");

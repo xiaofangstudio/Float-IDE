@@ -39,6 +39,14 @@ export const IconFolder = ({ size, style }: P) => (
 export const IconFile = ({ size, style }: P) => (
   <svg {...s(size)} style={style} viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4" /></svg>
 );
+/* 位图色块图标：缩略图还没加载出来时占位，也用于小尺寸紧凑场景 */
+export const IconPicture = ({ size, style }: P) => (
+  <svg {...s(size)} style={style} viewBox="0 0 24 24">
+    <path d="M4 5.5h16v13H4z" />
+    <path d="M4 15l4.5-4 3.5 3 3-2.6L20 15.4" />
+    <circle cx="9" cy="9.4" r="1.4" />
+  </svg>
+);
 export const IconPlus = ({ size, style }: P) => (
   <svg {...s(size)} style={style} viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
 );

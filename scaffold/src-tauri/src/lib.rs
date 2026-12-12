@@ -68,6 +68,7 @@ pub fn run() {
             commands::fsx::fs_list,
             commands::watch::fs_watch_start,
             commands::fsx::fs_read,
+            commands::fsx::fs_read_b64,
             commands::fsx::fs_write,
             commands::fsx::fs_write_checked,
             commands::fsx::fs_stat,

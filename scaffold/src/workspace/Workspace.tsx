@@ -22,6 +22,8 @@ import { SearchPanel } from '../ide/SearchPanel';
 import { PluginHost, type PluginCommandEntry } from '../plugins/runtime';
 import { PluginPanel } from '../plugins/PluginPanel';
 import { McpPanel } from '../mcp/McpPanel';
+import { AiStage } from '../ide/AiStage';
+import { AppMenu } from '../ide/AppMenu';
 import { IconPlug, IconServer, IconBook, IconKeyboard, IconLayers } from '../ui/icons';
 import { TutorialPage } from '../docs/TutorialPage';
 import { Splitter } from '../ide/Splitter';
@@ -70,7 +72,8 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
    * entrySrc/entryFile 只是"编辑器还没打开任何文件"时的兜底（工程刚打开那一瞬间）。 */
   const [panelFile, setPanelFile] = useState('');
   const [panelSrc, setPanelSrc] = useState('');
-  const [execMode, setExecMode] = useState<'编译执行' | 'AOT 编译执行' | '解释执行'>('编译执行');
+  /* 状态栏右下角那个执行方式标签：解释执行 = 字节码 VM，调试执行 = F6 断点，编译执行（AOT）= 编成 exe。 */
+  const [execMode, setExecMode] = useState<'解释执行' | '调试执行' | '编译执行（AOT）'>('解释执行');
   const [activeName, setActiveName] = useState('');
   const [activePath, setActivePath] = useState<string | null>(null);
 
@@ -117,30 +120,64 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
     return () => window.removeEventListener('resize', onResize);
   }, [clampLayout]);
 
+  const pushLine = useCallback((l: OutLine): void => {
+    /* 不裁剪历史：控制台要能一直往上翻到第一行。
+     * 30MB 的单行巨数以前会被 slice(-500) 顶掉，现在原样保留。 */
+    setLines((ls) => [...ls, { kind: l.kind, text: l.text, ts: Date.now() }]);
+  }, []);
+  /* 把一段原始输出按行贴进控制台（调试前缀照样着色）。
+   * ask 之前先冲一遍：脚本停在提问上等人输的时候，前面已经 print 的东西也得看得见。 */
+  const pushText = useCallback((text: string): void => {
+    for (const line of text.split('\n')) {
+      if (line === '') continue;
+      if (line.startsWith('\u{1}1 ')) { pushLine({ kind: 'dbg-report', text: line.slice(3) }); continue; }
+      if (line.startsWith('\u{1}2 ')) { pushLine({ kind: 'dbg-warn', text: line.slice(3) }); continue; }
+      if (line.startsWith('\u{1}3 ')) { pushLine({ kind: 'dbg-error', text: line.slice(3) }); continue; }
+      pushLine({ kind: 'out', text: line });
+    }
+  }, [pushLine]);
+  /* 流式贴过多少：ask 事件带的是「截止目前的全部输出」，只贴新增的那一截。
+   * text 留一份快照，最后拿 run_id + 前缀比对，避免跑完又把整段刷第二遍。 */
+  const streamRef = useRef<{ id: string; text: string; sent: number }>({ id: '', text: '', sent: 0 });
   /* F5 阻塞式输入：内核跑在独立线程上，ask 时发事件过来，
    * 这里弹输入行；用户答完用 lang_input 把答案送回去，整段脚本只跑一次。 */
   const inputRunRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isTauri()) return;
     let unlisten: (() => void) | null = null;
-    void listen<{ runId: string; prompt: string }>('float-input-request', (e) => {
-      inputRunRef.current = e.payload.runId;
-      setAskQ(e.payload.prompt || '请回答');
+    void listen<{ runId: string; prompt: string; output?: string }>('float-input-request', (e) => {
+      const rid = e.payload.runId;
+      const prompt = e.payload.prompt || '请回答';
+      const soFar = e.payload.output ?? '';
+      inputRunRef.current = rid;
+      /* 先把「到提问为止已经打印的东西」贴上去，再弹提问行。
+       * 反过来的话，第 3 行的 print 会被第 4 行的 ask 顶到后面去（用户就撞上了这个）。 */
+      if (soFar) {
+        const st = streamRef.current;
+        const same = st.id === rid && soFar.startsWith(st.text);
+        /* 换了新一轮也不清屏：直接接在后面贴 */
+        let tail = soFar.slice(same ? st.sent : 0);
+        /* 输出末尾那一行就是提问本身，提问行下面会单独显示，这里掐掉免得看着像重复 */
+        const t = tail.replace(/\n+$/, '');
+        const cut = t.lastIndexOf('\n');
+        if (t.slice(cut + 1).trim() === prompt.trim()) tail = cut >= 0 ? t.slice(0, cut) : '';
+        if (tail) pushText(tail);
+        streamRef.current = { id: rid, text: soFar, sent: soFar.length };
+      }
+      setAskQ(prompt);
       setCtl('running');
     }).then((fn) => { unlisten = fn; });
     return () => { unlisten?.(); };
-  }, []);
+  }, [pushText, setAskQ, setCtl]);
 
-  /* 控制台输出 / 变量面板是"哪个文件的运行结果"就该跟着哪个文件走：
-   * 切换活动文件时，如果没在跑，就把上一份输出和调试快照清掉，
-   * 免得看着 A 文件却对着 B 文件的变量一头雾水。 */
+  /* 控制台内容跟着文件切换也不清：那是历史，只有用户按 × 才清掉。
+   * 变量 / 报告 / 问题面板还是跟着当前文件走，免得对着 A 文件看 B 文件的变量。 */
   const prevActiveRef = useRef<string | null>(null);
   useEffect(() => {
     const prev = prevActiveRef.current;
     prevActiveRef.current = activePath;
     if (!activePath || prev === null || prev === activePath) return;
     if (ctl === 'running') return;   // 正在跑不动输出，跑完再算
-    setLines([]);
     setVars([]);
     setReports([]);
     setRunProblems([]);
@@ -276,11 +313,6 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
   const busyRef = useRef(false);
   const runTokenRef = useRef(0);
 
-  const pushLine = useCallback((l: OutLine): void => {
-    /* 不裁剪历史：控制台要能一直往上翻到第一行。
-     * 30MB 的单行巨数以前会被 slice(-500) 顶掉，现在原样保留。 */
-    setLines((ls) => [...ls, { kind: l.kind, text: l.text, ts: Date.now() }]);
-  }, []);
   /* AOT 运行（选 AOT 时 F5）：产物是独立 exe，输出逐行从后端推过来。
    * 只认当前这一次 runId，旧进程的尾巴不能糊到新一次运行的控制台上。 */
   const aotActiveRef = useRef(false);
@@ -292,6 +324,20 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
       pushLine({ kind: e.payload.kind === 'err' ? 'err' : 'out', text: e.payload.text });
     }).then((fn) => { unlisten = fn; });
     return () => { unlisten?.(); };
+  }, [pushLine]);
+
+  /* AI 前台演示收工：界面上的实况卡立刻消失，这一轮的加减落到控制台一行 */
+  useEffect(() => {
+    const onDone = (e: Event): void => {
+      const d = (e as CustomEvent<{ files: number; add: number; del: number }>).detail;
+      if (!d) return;
+      pushLine({
+        kind: 'info',
+        text: `AI 改完：${d.files} 个文件 +${d.add} −${d.del}（都在磁盘上了）`
+      });
+    };
+    window.addEventListener('float:ai-done', onDone);
+    return () => window.removeEventListener('float:ai-done', onDone);
   }, [pushLine]);
 
 
@@ -663,9 +709,13 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
     inputRunRef.current = null; // 上一轮遗留的 runId 不能混进这一轮
     const r = await api.langRun(ctx.file, ctx.src, runInputsRef.current, ctx.extra);
     if (!ctx.alive()) return;
-    setLines([]);
+    const rid = r.runId ?? '';
+    const st = streamRef.current;
+    /* 中途因为 ask 已经流式贴出去的那段，结尾不能再贴一遍：
+     * 只有「同一轮 + 最终输出以它开头」才认，否则老老实实整段重画。 */
+    const streamed = rid !== '' && st.id === rid && r.output.startsWith(st.text) ? st.text.length : 0;
     setRunProblems([]);
-    const out = r.output.split('\n');
+    const out = r.output.slice(streamed).split('\n');
     // 挂起时最后一行是提问本身，下面会用「提问」行再显示一次，这里去掉避免重复
     if (r.needInput !== null && r.needInput !== undefined && out.length && out[out.length - 1] === r.needInput) {
       out.pop();
@@ -678,6 +728,7 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
       if (line.startsWith('\u{1}3 ')) { pushLine({ kind: 'dbg-error', text: line.slice(3) }); continue; }
       pushLine({ kind: 'out', text: line });
     }
+    streamRef.current = { id: '', text: '', sent: 0 };
     if (r.needInput !== null && r.needInput !== undefined) {
       setAskQ(r.needInput || '请回答');
       setCtl('running');
@@ -725,9 +776,11 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
         pushLine({ kind: 'err', text: `找不到入口文件：${meta.entry ?? 'main.co'}` });
         return;
       }
-      setLines([]);
       setRunProblems([]);
       setReports([]);
+      /* 控制台不再自动清空（只有用户点 × / 菜单「清空控制台」才清）：
+       * 新一次运行只加一条分隔线，往上还是能看到上一次跑到哪、报了什么错。 */
+      pushLine({ kind: 'info', text: `──── 运行 ${normEntry.split('/').pop() ?? ''} ────` });
       // 新一轮运行：把上一轮没答完的提问清掉，别让旧提问接错人
       setAskQ(null);
       rustRunRef.current = null;
@@ -740,7 +793,7 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
        * 编的是磁盘上的文件，前面 saveAll 已经把缓冲区写盘了。 */
       if (mode === 'run' && isTauri() && loadSettings().runMode === 'aot') {
         setCtl('running');
-        setExecMode('AOT 编译执行');
+        setExecMode('编译执行（AOT）');
         aotActiveRef.current = true;
         pushLine({ kind: 'info', text: `AOT：编译并运行 ${normEntry}（首次 10~20 s，之后按内容缓存）…` });
         try {
@@ -783,7 +836,9 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
           return;
         }
       }
-      setExecMode(mode === 'debug' ? '解释执行' : '编译执行');
+      /* 这一段是字节码 VM 的路径：F5 标"解释执行"，F6 标"调试执行"。
+         只有上面的 AOT 分支才该出现"编译"字样，别让人误以为 F5 在编译。 */
+      setExecMode(mode === 'debug' ? '调试执行' : '解释执行');
       const runner = new Runner(normEntry, {
         output: (l) => { if (alive()) pushLine(l); },
         report: (text, line) => {
@@ -1209,6 +1264,29 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
       pushLine({ kind: 'err', text: '打开示例失败：' + String(e) });
     }
   }, [projectDir, pushLine]);
+
+  /* 右键菜单里的「检查语法」：走内核静态检查，结果直接落控制台 */
+  const doCheck = useCallback(async (): Promise<void> => {
+    const ed = bus.current.editor;
+    const path = ed?.currentPath();
+    if (!path) { pushLine({ kind: 'err', text: '没有打开的文件可检查' }); return; }
+    setDockOpen(true);
+    setDockTab('console');
+    try {
+      const text = ed?.getValue(path) ?? await api.fsRead(path);
+      const ds = await api.langCheck(path, text);
+      if (!ds.length) { pushLine({ kind: 'info', text: '检查通过：没有语法 / 语义问题' }); return; }
+      for (const d of ds) {
+        pushLine({
+          kind: d.severity === 'error' ? 'err' : 'info',
+          text: `第 ${d.line} 行第 ${d.col} 列：${d.message}`
+        });
+      }
+      pushLine({ kind: 'info', text: `检查完成：${ds.filter((d) => d.severity === 'error').length} 个错误 / ${ds.filter((d) => d.severity !== 'error').length} 个提示` });
+    } catch (e) {
+      pushLine({ kind: 'err', text: '检查失败：' + String(e) });
+    }
+  }, [pushLine]);
 
   /* ─── 一整页的界面：全都开成标签页，不再用悬浮窗 ─── */
   const openTutorial = useCallback((): void => {
@@ -1650,6 +1728,23 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
           ) : null}
         />
       )}
+
+      {/* AI 前台演示：MCP 外部 AI 改文件时，画鼠标、点一下、标红绿行 */}
+      <AiStage
+        projectDir={projectDir}
+        flash={(p, a, r) => bus.current.editor?.flashLines(p, a, r)}
+        openFile={(p) => void bus.current.editor?.openFile(p)}
+      />
+
+      {/* 全局右键菜单：顶掉网页原生菜单 */}
+      <AppMenu
+        bus={bus}
+        onRun={() => void startRun('run')}
+        onCheck={() => void doCheck()}
+        onFind={openSearch}
+        onSettings={openSettingsPage}
+        onMcp={openMcpPage}
+      />
 
       <div className="ws-status">
         <span className="pip">

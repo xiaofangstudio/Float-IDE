@@ -5,8 +5,9 @@
 import type { Diagnostic, Expr, Stmt, Span, Target } from './ast';
 import { builtinList } from './builtins';
 import { SPECIAL_VARS } from './spec';
+import { stdlibFnNames } from './stdlib';
 
-const BUILTINS = new Set(builtinList().map((b) => b.name));
+const BUILTINS = new Set([...builtinList().map((b) => b.name), ...stdlibFnNames()]);
 const SPECIAL = new Set(SPECIAL_VARS.map((s) => s.name));
 
 type Ref = { name: string; span: Span; call: boolean };

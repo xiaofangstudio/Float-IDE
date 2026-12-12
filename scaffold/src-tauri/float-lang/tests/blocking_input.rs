@@ -13,7 +13,7 @@ print("done")
     let mut answers = vec!["甲".to_string(), "乙".to_string()].into_iter();
     let o = run_blocking(
         "main.co", src, None, vec![], std::collections::HashMap::new(),
-        Box::new(move |_p| answers.next().unwrap_or_default()),
+        Box::new(move |_p, _o| answers.next().unwrap_or_default()),
     ).expect("跑通");
     assert_eq!(o.output.lines().last().unwrap(), "done");
     let body = std::fs::read_to_string("__float_blocking_probe.txt").unwrap_or_default();
@@ -29,7 +29,7 @@ fn 回调拿到提问文本() {
     let seen2 = seen.clone();
     let o = run_blocking(
         "main.co", src, None, vec![], std::collections::HashMap::new(),
-        Box::new(move |p: &str| {
+        Box::new(move |p: &str, _o: &str| {
             seen2.lock().unwrap().push(p.to_string());
             "小明".into()
         }),
@@ -37,3 +37,4 @@ fn 回调拿到提问文本() {
     assert_eq!(o.output.lines().last().unwrap(), "小明");
     assert_eq!(seen.lock().unwrap().as_slice(), &["你的名字?".to_string()]);
 }
+

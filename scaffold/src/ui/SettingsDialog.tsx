@@ -231,18 +231,17 @@ export function SettingsDialog({ onClose, onAppearance, onAbout, embedded }: { o
               <Row label="自动保存">
                 <button className={`switch ${s.autoSave ? 'on' : ''}`} onClick={() => set('autoSave', !s.autoSave)}><span /></button>
               </Row>
-              <Row label="F5 默认">
+              <Row label="F5 默认运行">
                 <div className="seg">
-                  <button className={s.runMode === 'compile' ? 'on' : ''} onClick={() => set('runMode', 'compile')}>VM（快启动）</button>
-                  <button className={s.runMode === 'aot' ? 'on' : ''} onClick={() => set('runMode', 'aot')}>AOT（发布级）</button>
-                  <button className={s.runMode === 'debug' ? 'on' : ''} onClick={() => set('runMode', 'debug')}>解释器（断点）</button>
+                  <button className={s.runMode === 'interpret' ? 'on' : ''} onClick={() => set('runMode', 'interpret')}>解释运行</button>
+                  <button className={s.runMode === 'aot' ? 'on' : ''} onClick={() => set('runMode', 'aot')}>编译运行</button>
                 </div>
               </Row>
               <Hint>
-                三套引擎，按需要选：<b>VM</b> 是本机字节码解释（F5 默认，ask 真暂停、启动快）；
-                <b>AOT</b> 用环境里的 <code>colang</code> 把代码编成原生 exe 再跑（首次编译 10~20 s，之后按内容缓存秒开，
-                ask 也支持，适合跑性能敏感/接近发布版的程序；编的是磁盘上的文件，改完先保存）；
-                <b>解释器</b> 是 F6 那套 JS 实现（可断点单步）。纯计算三者结果一致。
+                <b>解释运行</b>（默认）：字节码 VM 直接跑，像 Python 一样无需编译，改完按 F5 立刻出结果，启动最快；
+                <b>编译运行</b>：用环境里的 <code>colang</code> 编成原生 exe 再跑，首次 10~20 s，之后按内容缓存秒开，
+                适合性能敏感或接近发布版的程序（编的是磁盘文件，改完先保存）。
+                断点单步固定走 F6，与这里选的默认方式无关。
               </Hint>
             </Section>
 

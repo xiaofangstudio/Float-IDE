@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { TUTORIAL_STATS } from '../docs/tutorial';
-import { api } from '../core/tauri';
+import { api, isTauriEnv } from '../core/tauri';
 import { Runner } from '../lang/interp';
 import { TutorialPage } from '../docs/TutorialPage';
 import { TEMPLATES, type Template } from '../core/templates';
@@ -147,6 +147,21 @@ function NewProjectDialog({ preset, onClose, onOpenProject }: {
 
 /** 在欢迎页里跑一段教学代码（不依赖工程） */
 async function runOnce(code: string): Promise<{ out: string[]; error: string | null }> {
+  /* 用到 CMO / COGAME / 标准库命名空间的示例走 Rust 内核：
+   * 那些函数要在本机开窗、写 MP4、读文件，纯 TS 解释器做不到。
+   * 其余示例仍然走 TS 解释器（快、不依赖后端）。 */
+  const needsNative = /(^|[^\w.])(cmo|cogame|os|net|data|json|time|random|re|ui)\./.test(code);
+  if (needsNative && isTauriEnv()) {
+    try {
+      const r = await api.langRun('__教程__/main.co', code, [], {});
+      const out = r.output.split('\n').filter((l) => l !== '');
+      if (r.error) return { out, error: r.error };
+      if (r.needInput) return { out, error: '示例需要输入，这里跑不了：' + r.needInput };
+      return { out, error: null };
+    } catch (e) {
+      return { out: [], error: String(e) };
+    }
+  }
   const out: string[] = [];
   let error: string | null = null;
   const file = '__tutorial__.co';
@@ -375,7 +390,7 @@ export function Welcome({ onOpenProject, onOpenFile }: {
       </div>
 
       <div className="wc-foot">
-        <span>v0.6.0 · 小方工作室 · MIT</span>
+        <span>v1.9.8 · 小方工作室 · MIT</span>
         <span className="grow" />
         <span className="muted">Copper</span>
       </div>

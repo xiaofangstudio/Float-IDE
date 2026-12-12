@@ -6,6 +6,8 @@
  * 写作原则：每节只讲一件事；代码必须先能跑通；输出示例必须是真的输出。
  */
 
+import { EXT_CHAPTERS } from './tutorial-ext';
+
 export type CodeSample = {
   /** 一段可运行（或可独立阅读）的代码 */
   code: string;
@@ -1107,6 +1109,10 @@ print(ui.bar(1, 4, 8))`,
     ]
   }
 ];
+
+/* 内置扩展库（CMO / COGAME / 库总览）单独放一个文件：
+ * 内容与环境 docs/tutorial.json 同源，环境读不到时用这份兜底。 */
+for (const c of EXT_CHAPTERS) CHAPTERS.push(c);
 
 /** 章节 + 小节总数，用于页面顶部展示 */
 export const TUTORIAL_STATS = {

@@ -11,6 +11,12 @@ scaffold/src-tauri/target/
 
 # ===== 本机验收临时文件 =====
 scaffold/tests/_*
+
+# ===== Copper 环境打包产物（走 Release，不入库）=====
+copper_env/bin/ffmpeg/
+copper_env/bin/**/*.old
+copper_env/installer/*-new.exe
+copper_env/share/
 scaffold/src-tauri/float-lang/target/
 scaffold/src-tauri/gen/
 

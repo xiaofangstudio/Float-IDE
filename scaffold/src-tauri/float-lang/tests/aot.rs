@@ -143,3 +143,36 @@ fn 分块模式下跨块调用走注册表() {
     let all: String = files.iter().map(|f| f.content.clone()).collect();
     assert!(all.contains("call_named(g,"), "跨块调用应该走 call_named");
 }
+
+#[test]
+fn cmo_与_cogame_能翻成_call_builtin() {
+    // 命名空间在解析期收敛成 "库.函数" 之后，AOT 只当普通内建调用：
+    // 三个库（CMO / COGAME / os）一条通道，VM 与原生 exe 行为一致。
+    // 这里走的是 IDE 真正的 AOT 前置链：prepare（吃掉 import）→ parse → emit。
+    let src = "import cmo\ncmo.scene(1)\ncmo.el(\"text\", {\"text\": \"hi\"})\ncmo.mount(cmo.el(\"col\", {\"children\": []}))\n";
+    let prep = float_lang::api::prepare("main.co", src, None).expect("预处理");
+    let prog = parser::parse_program("main.co", &prep.source);
+    assert!(prog.errors.is_empty(), "语法错：{:?}", prog.errors);
+    let r = aot::emit(&prog).expect("CMO 应该能翻");
+    assert!(r.contains("call_builtin(\"cmo.scene\""), "缺 cmo.scene：{}", &r[..r.len().min(600)]);
+    assert!(r.contains("call_builtin(\"cmo.mount\""), "缺 cmo.mount");
+
+    let src2 = "import cogame\ncogame.open(320, 240, \"x\")\ncogame.camera(60, 0.1, 100)\ncogame.reset()\ncogame.cube(0, 0, 0, 1, \"#fff\")\n";
+    let prep2 = float_lang::api::prepare("main.co", src2, None).expect("预处理");
+    let prog2 = parser::parse_program("main.co", &prep2.source);
+    assert!(prog2.errors.is_empty(), "语法错：{:?}", prog2.errors);
+    let r2 = aot::emit(&prog2).expect("COGAME 应该能翻");
+    assert!(r2.contains("call_builtin(\"cogame.camera\""), "缺 cogame.camera：{}", &r2[..r2.len().min(600)]);
+    assert!(r2.contains("call_builtin(\"cogame.cube\""), "缺 cogame.cube");
+
+    // 3D 与雾、math 命名空间：同样一条通道（原生 exe 里也走同一份实现）
+    let src3 = "import cogame\nimport math\ncogame.open(320, 240, \"x\")\ncogame.fog(\"#000\", 10, 60)\ncogame.sphere(0, 0, 0, 1, \"#0ff\", 20)\nprint(math.sin(1.0) + math.clamp(2, 0, 1))\n";
+    let prep3 = float_lang::api::prepare("main.co", src3, None).expect("预处理");
+    let prog3 = parser::parse_program("main.co", &prep3.source);
+    assert!(prog3.errors.is_empty(), "语法错：{:?}", prog3.errors);
+    let r3 = aot::emit(&prog3).expect("3D + math 应该能翻");
+    assert!(r3.contains("call_builtin(\"cogame.fog\""), "缺 cogame.fog");
+    assert!(r3.contains("call_builtin(\"cogame.sphere\""), "缺 cogame.sphere");
+    assert!(r3.contains("call_builtin(\"math.sin\""), "缺 math.sin");
+    assert!(r3.contains("call_builtin(\"math.clamp\""), "缺 math.clamp");
+}

@@ -7,7 +7,8 @@
     "bin": "bin",
     "lib": "lib",
     "platforms": "bin/<platform>",
-    "docs": "docs"
+    "docs": "docs",
+    "share": "share"
   },
   "platforms": {
     "windows-x64": {

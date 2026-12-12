@@ -21,6 +21,8 @@ export const api = {
   fsWatchStart: (project: string) =>
     invoke<{ watching: boolean; root: string }>('fs_watch_start', { project }),
   fsRead: (path: string) => invoke<string>('fs_read', { path }),
+  /** 图片读成 data URL（base64），给资源管理器预览用 */
+  fsReadB64: (path: string) => invoke<{ mime: string; b64: string; size: number }>('fs_read_b64', { path }),
   fsWrite: (path: string, contents: string) => invoke<void>('fs_write', { path, contents }),
   /** 文件指纹（mtime+大小），用于检测磁盘内容是否被别的进程改动 */
   fsStat: (path: string) => invoke<{ mtimeMs: number; size: number; exists: boolean }>('fs_stat', { path }),
@@ -74,6 +76,8 @@ export const api = {
       steps: number;
       /** 有值 = 脚本停在某个 ask 上等人回答 */
       needInput: string | null;
+      /** 这一轮的运行号：界面对上「ask 前已经流式贴出来的那段」，结尾不重复刷 */
+      runId?: string;
     }>('lang_run', { file, source, inputs, extra }),
   /** 把 ask 的答案送回正在阻塞等待的那次运行 */
   langInput: (runId: string, answer: string) =>

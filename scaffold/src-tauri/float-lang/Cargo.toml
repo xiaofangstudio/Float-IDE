@@ -18,6 +18,17 @@ aot_debug_int = []
 
 [dependencies]
 
+# 图形底座（CMO / COGAME）用到的系统 API：窗口、GDI 绘制、键盘、模块句柄。
+# 只在 Windows 上拉，Linux 构建不受影响。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_LibraryLoader",
+] }
+
 [profile.release]
 opt-level = 3
 lto = true

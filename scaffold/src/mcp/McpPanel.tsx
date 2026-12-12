@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type McpStatus } from '../core/tauri';
 import { IconPlay, IconStop } from '../ui/icons';
+import { loadSettings, saveSettings, SETTINGS_EVENT, type Settings } from '../ui/settings';
 
 /* MCP 面板：把 Float IDE 变成一个 MCP 服务器，外部 AI 客户端可以借此
  * 读工程、搜代码、跑脚本、拿诊断。
@@ -43,6 +44,25 @@ export function McpPanel({ projectDir, onClose, embedded }: Props) {
   const [msg, setMsg] = useState('');
   const [copied, setCopied] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
+  /* AI 前台演示开关：存在设置里，跨重启保持 */
+  const [stageOn, setStageOn] = useState<boolean>(() => loadSettings().aiStage);
+  useEffect(() => {
+    const onSettings = (e: Event): void => {
+      const s = (e as CustomEvent<Settings>).detail;
+      if (s) setStageOn(s.aiStage);
+    };
+    window.addEventListener(SETTINGS_EVENT, onSettings);
+    return () => window.removeEventListener(SETTINGS_EVENT, onSettings);
+  }, []);
+  const toggleStage = (): void => {
+    const next = { ...loadSettings(), aiStage: !stageOn };
+    saveSettings(next);
+    setStageOn(next.aiStage);
+  };
+  /* 演示一次：不写任何文件，只发一条假事件让界面走完整套动画，验证演示链路 */
+  const demoOnce = (): void => {
+    window.dispatchEvent(new CustomEvent('float:ai-demo', { detail: 'main.co' }));
+  };
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -138,6 +158,34 @@ export function McpPanel({ projectDir, onClose, embedded }: Props) {
       )}
 
       {msg && <div className="mcp-err">{msg}</div>}
+
+      {/* AI 前台演示：像 Tempus 那样，AI 改东西时有真鼠标点、改完给红绿加减 */}
+      <div className="mcp-sect">
+        <div className="mcp-sect-title">AI 前台演示</div>
+        <div className="mcp-stage-row">
+          <div className="mcp-stage-text">
+            <b>把 AI 的改动演给你看</b>
+            <span>
+              外部 AI 通过 MCP 写文件时，界面会画一只鼠标飞过去点一下，被改的行闪绿、
+              删掉的行闪红，右下角滚实时清单。AI 一停下来，卡片马上收掉，
+              这一轮的「+N / −M」落到控制台一行。只影响画面，不影响 AI 真正写入的速度。
+            </span>
+          </div>
+          <button
+            className={`sw ${stageOn ? 'on' : ''}`}
+            role="switch"
+            aria-checked={stageOn}
+            title={stageOn ? '点击关闭演示' : '点击开启演示'}
+            onClick={toggleStage}
+          >
+            <span className="sw-knob" />
+          </button>
+        </div>
+        <div className="mcp-stage-actions">
+          <button className="pp-btn" onClick={demoOnce}>演示一次</button>
+          <span className="mcp-hint">不改任何文件，只走一遍动画</span>
+        </div>
+      </div>
 
       <div className="mcp-row">
         <label>地址</label>

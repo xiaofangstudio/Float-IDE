@@ -33,6 +33,9 @@ pub struct LangRunResult {
     pub steps: u64,
     /// 停在哪个 ask 上等人回答（有值 = 还没跑完，界面要弹输入框）
     pub need_input: Option<String>,
+    /// 这一轮的运行号：界面用它对上「流式贴出来的那段输出」，避免最后重复刷一遍
+    #[serde(rename = "runId")]
+    pub run_id: String,
 }
 
 /// 主文件所在目录：import 的相对路径按它找。
@@ -87,6 +90,7 @@ fn fail(msg: String, line: u32) -> LangRunResult {
         error_line: line,
         steps: 0,
         need_input: None,
+        run_id: String::new(),
     }
 }
 
@@ -146,10 +150,12 @@ fn lang_run_blocking(
                 *g = Some((rid_for_thread.clone(), tx));
             }
             let rid_cb = rid_for_thread.clone();
-            let input_cb = Box::new(move |prompt: &str| {
-                // 通知界面弹出输入行，然后阻塞等 lang_input 把答案送回来
+            let input_cb = Box::new(move |prompt: &str, out_so_far: &str| {
+                /* 关键：先把「到提问为止已经打印的东西」一起发过去。
+                 * 只发 prompt 的话，界面只能先显示提问，前面那些 print 要等整段跑完才到，
+                 * 看起来就是「第 3 行 print 没输出，第 4 行 ask 先冒出来」。 */
                 let _ = app.emit("float-input-request", serde_json::json!({
-                    "runId": rid_cb, "prompt": prompt,
+                    "runId": rid_cb, "prompt": prompt, "output": out_so_far,
                 }));
                 match rx.recv() {
                     Ok(a) => a,
@@ -165,7 +171,7 @@ fn lang_run_blocking(
                     *g = None;
                 }
             }
-            finish_blocking(outcome)
+            finish_blocking(outcome, rid_for_thread)
         });
     match handle {
         Ok(h) => match h.join() {
@@ -206,7 +212,7 @@ pub fn lang_stop() -> bool {
 }
 
 /// 把阻塞式运行的结果整理成给前端的纯数据
-fn finish_blocking(r: Result<float_lang::RunOutcome, float_lang::FloatError>) -> LangRunResult {
+fn finish_blocking(r: Result<float_lang::RunOutcome, float_lang::FloatError>, run_id: String) -> LangRunResult {
     match r {
         Ok(o) => LangRunResult {
             output: o.output,
@@ -215,6 +221,7 @@ fn finish_blocking(r: Result<float_lang::RunOutcome, float_lang::FloatError>) ->
             error_line: 0,
             steps: o.steps,
             need_input: None,
+            run_id,
         },
         Err(e) => LangRunResult {
             output: String::new(),
@@ -223,6 +230,7 @@ fn finish_blocking(r: Result<float_lang::RunOutcome, float_lang::FloatError>) ->
             error_line: e.span.line,
             steps: 0,
             need_input: None,
+            run_id,
         },
     }
 }

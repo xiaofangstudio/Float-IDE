@@ -206,6 +206,8 @@ export type EditorHandle = {
   closeDoc: (id: string) => void;
   /** 当前是否停在某个文档页上 */
   activeDocId: () => string | null;
+  /** AI 前台演示：把某文件里改过的行标绿、删掉的行标红，几秒后自己褪掉 */
+  flashLines: (path: string, added: number[], removed: number[]) => void;
 };
 
 type Props = {
@@ -354,6 +356,8 @@ export function EditorPane({ projectDir, bus, onSaved, onDirtyChange, breakpoint
       lineNumbersMinChars: 3,
       renderLineHighlight: 'all',
       suggestSelection: 'first',
+      /* 右键菜单用 Float 自己的（AppMenu）：Monaco 自带那份是英文、样式也跟界面不搭 */
+      contextmenu: false,
       /* 补全弹窗：底部状态条保留，行内预览关掉。
          preview=true 时 Monaco 会把候选项的 insertText 当 ghost text 画进代码；
          模板片段的 insertText 是整段多行骨架（if … else …），于是刚打完
@@ -909,6 +913,44 @@ export function EditorPane({ projectDir, bus, onSaved, onDirtyChange, breakpoint
     }
   }, []);
 
+  /* AI 前台演示：改过的行闪绿、删掉的行闪红，4 秒后自己褪掉。
+   * 装饰挂在当前 Monaco 上，所以先把文件打开（AI 改的通常就是当前文件）。 */
+  const aiDecorRef = useRef<Set<string>>(new Set());
+  const aiTimerRef = useRef<number | undefined>(undefined);
+  const clearAiDecor = useCallback((): void => {
+    const ed = edRef.current;
+    if (ed && aiDecorRef.current.size) {
+      ed.removeDecorations([...aiDecorRef.current]);
+    }
+    aiDecorRef.current = new Set();
+  }, []);
+  const flashLines = useCallback((path: string, added: number[], removed: number[]): void => {
+    void openFile(path).then(() => {
+      const ed = edRef.current;
+      const m = ed?.getModel();
+      if (!ed || !m) return;
+      clearAiDecor();
+      const max = m.getLineCount();
+      const dec: monaco.editor.IModelDeltaDecoration[] = [];
+      for (const l of added.slice(0, 400)) {
+        if (l >= 1 && l <= max) {
+          dec.push({ range: new monaco.Range(l, 1, l, 1), options: { isWholeLine: true, className: 'ai-add-line' } });
+        }
+      }
+      for (const l of removed.slice(0, 400)) {
+        if (l >= 1 && l <= max) {
+          dec.push({ range: new monaco.Range(l, 1, l, 1), options: { isWholeLine: true, className: 'ai-del-line' } });
+        }
+      }
+      if (!dec.length) return;
+      aiDecorRef.current = new Set(ed.deltaDecorations([], dec));
+      const first = added[0] ?? removed[0];
+      if (first) ed.revealLineInCenter(first + 1);
+      window.clearTimeout(aiTimerRef.current);
+      aiTimerRef.current = window.setTimeout(clearAiDecor, 4200);
+    });
+  }, [openFile, clearAiDecor]);
+
   const revealLine = useCallback((path: string, line: number, col?: number): void => {
     void openFile(path).then(() => {
       const ed = edRef.current;
@@ -944,6 +986,7 @@ export function EditorPane({ projectDir, bus, onSaved, onDirtyChange, breakpoint
       runAction, zoom, toggleBreakpoint,
       openDoc, closeDoc, newFile,
       activeDocId: () => activeDocRef.current,
+      flashLines,
       currentPath: () => activePathRef.current,
       allBuffers: () => [...modelsRef.current.entries()].map(([p, m]) => ({ path: p, text: m.getValue() })),
       cursor: () => {

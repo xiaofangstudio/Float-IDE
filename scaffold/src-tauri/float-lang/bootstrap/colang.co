@@ -180,6 +180,8 @@ function esc(s)
     return out
 
 let KEYWORDS = ["new", "class", "extends", "function", "fn", "return", "import", "super"]
+/* 标准库命名空间：`cmo.scene(...)` 这类调用不进 co_mcall，直接落成 call_builtin */
+let NS_NAMES = ["os", "data", "json", "time", "random", "ui", "re", "net", "cmo", "cogame"]
 let OPERATORS = ["===", "!==", "**=", "<<=", ">>=", "==", "!=", "<=", ">=", "&&", "||", "**", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "++", "--", "//", "=>", "+", "-", "*", "/", "%", "<", ">", "!", "~", "&", "|", "^", "=", "?", ":", "@", "#"]
 
 function hex_value(raw)
@@ -247,7 +249,8 @@ function lex_line(code, start_col)
                     elif e == LBRACE or e == RBRACE
                         text = text + "\\" + e
                     else
-                        text = text + e
+                        /* 认不出来的转义原样留着：Windows 路径 C:\Users\x 不会被吃掉字母 */
+                        text = text + "\\" + e
                     j += 2
                     continue
                 text = text + cw(code, j)
@@ -3336,6 +3339,15 @@ function g_expr(ctx, e, ln)
             let names2 = g_tmp_args(ctx, e["args"], ln, pre2)
             let a = g_join_sep(names2, g_cm() + " ")
             return g_wrap(pre2, "call_builtin" + g_lp() + g_q() + json_esc(nm) + g_q() + g_cm() + " &" + g_ls() + a + g_rs() + g_rp() + g_map(ln))
+        if c != null and c["k"] == "Member" and c["o"] != null and c["o"]["k"] == "Var"
+            let ns0 = c["o"]["v"]
+            if ns0 == "os" or ns0 == "data" or ns0 == "json" or ns0 == "time" or ns0 == "random" or ns0 == "ui" or ns0 == "re" or ns0 == "net" or ns0 == "cmo" or ns0 == "cogame"
+                /* os.readfile / cmo.export 这类：命名空间不当变量求值，直接当内建函数名 */
+                let pre4 = []
+                let names4 = g_tmp_args(ctx, e["args"], ln, pre4)
+                let a4 = g_join_sep(names4, g_cm() + " ")
+                let full = ns0 + "." + c["n"]
+                return g_wrap(pre4, "call_builtin" + g_lp() + g_q() + json_esc(full) + g_q() + g_cm() + " &" + g_ls() + a4 + g_rs() + g_rp() + g_map(ln))
         if c != null and c["k"] == "Member"
             let pre3 = []
             let ro = "__r"

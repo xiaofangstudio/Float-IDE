@@ -178,7 +178,48 @@ export const NAMESPACES: Record<string, readonly string[]> = {
   random: ['rand', 'float', 'choice', 'shuffle', 'sample', 'seed', 'gauss', 'weighted'],
   ui: ['clear', 'clear_line', 'color', 'progress', 'menu', 'input', 'table', 'bar', 'title', 'spinner'],
   re: ['findall', 'match', 'search', 'test', 'replace', 'split', 'escape'],
-  net: ['fetch', 'post', 'request', 'download', 'encode', 'decode', 'query', 'listen', 'server_close', 'ip']
+  // math.xxx：和全局的 sin/cos/sqrt 是同一批实现，只是给了个命名空间
+  math: [
+    'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sqrt', 'sqrt2', 'isqrt', 'pow', 'exp',
+    'expm1', 'log', 'log2', 'log10', 'log1p', 'hypot', 'trunc', 'sign', 'abs', 'floor', 'ceil',
+    'round', 'min', 'max', 'gcd', 'lcm', 'factorial', 'comb', 'perm', 'degrees', 'radians',
+    'isfinite', 'isinf', 'isnan', 'near', 'clamp', 'lerp', 'mix', 'smoothstep', 'fract', 'wrap',
+    'step', 'pi', 'e', 'tau'
+  ],
+  net: ['fetch', 'post', 'request', 'download', 'encode', 'decode', 'query', 'listen', 'server_close', 'ip'],
+  // 这两个走本机窗口与 ffmpeg，只在桌面端有效（浏览器预览里会给出提示）
+  cmo: [
+    'scene', 'bg', 'title', 'subtitle', 'note', 'bullet', 'text', 'rect', 'line', 'circle',
+    'dot', 'ring', 'glow', 'typewriter', 'typed', 'duration', 'frames', 'export', 'render',
+    'preview', 'play',
+    // 声明式元素树（对标 React）：组件=函数，props 进、元素树出
+    'el', 'h', 'elem', 'mount', 'tree', 'draw',
+    // 3D 舞台
+    'stage', 'camera', 'cube3', 'cube',
+    // 图表 / 音频 / 节拍
+    'chart', 'music', 'audio', 'beat',
+    // 图片素材（png / jpg / webp / gif / bmp / svg）
+    'image', 'img', 'pic', 'image_fit', 'image_contain', 'image_cover',
+    'image_size', 'image_ratio',
+    // 排版游标（title/subtitle 会自动往下走，这个用来手动挪）
+    'cursor', 'cursor_y'
+  ],
+  cogame: [
+    'open', 'window', 'running', 'close', 'close_all', 'clear', 'rect', 'circle', 'dot', 'ring',
+    'line', 'text', 'flip', 'key', 'down', 'hit', 'pressed', 'snapshot',
+    // 时间 / 输入
+    'dt', 'delta', 'time', 'fps', 'mx', 'my', 'mouse_x', 'mouse_y', 'mouse', 'mouse_down',
+    'click', 'mouse_click', 'width', 'height',
+    // 3D 相机
+    'camera', 'persp', 'look', 'lookat', 'up', 'light', 'ambient', 'cull', 'fog',
+    // 3D 变换
+    'push', 'pop', 'reset', 'reset3d', 'translate', 'move', 'rotate', 'scale',
+    // 3D 图元
+    'clear3', 'box', 'cuboid', 'cube', 'plane', 'floor', 'grid', 'sphere', 'ball',
+    'tri3', 'triangle3', 'line3', 'text3', 'project',
+    // 2D 效果与碰撞
+    'vgrad', 'pixel', 'alpha_rect', 'alpha_circle', 'glow', 'hit_box', 'aabb'
+  ]
 };
 
 const NS_SET = new Set(Object.keys(NAMESPACES));
@@ -189,11 +230,14 @@ for (const [ns, fns] of Object.entries(NAMESPACES)) for (const f of fns) FN_SET.
 export const isNamespace = (n: string): boolean => NS_SET.has(n);
 /** `os.readfile` 这样的完整函数名 */
 export const isStdlibFn = (n: string): boolean => FN_SET.has(n);
+/** 全部标准库函数名（语义检查要把它们当「已定义」，不然 os.* / cmo.* 全是黄线） */
+export const stdlibFnNames = (): string[] => [...FN_SET];
 /** 补全用：这个库有哪些函数 */
 export const stdlibFunctionsOf = (ns: string): readonly string[] => NAMESPACES[ns] ?? [];
 
 const CATEGORY: Record<string, string> = {
-  os: '系统', data: '数据', json: 'JSON', time: '时间', random: '随机', ui: '终端界面', re: '正则', net: '网络'
+  os: '系统', data: '数据', json: 'JSON', time: '时间', random: '随机', ui: '终端界面', re: '正则', net: '网络',
+  cmo: '影片', cogame: '2D / 3D 游戏', math: '数学'
 };
 
 /* ───────────────────────── 规格注册 ───────────────────────── */

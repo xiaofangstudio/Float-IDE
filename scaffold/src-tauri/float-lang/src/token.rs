@@ -208,7 +208,11 @@ pub fn tokenize_line(src: &str, line: u32, start_col: u32) -> Result<Vec<Token>,
                             text.push('\\');
                             text.push(e);
                         }
-                        _ => text.push(e),
+                        _ => {
+                            // 认不出来的转义原样留着：Windows 路径 `C:\Users\x` 不会被吃掉字母
+                            text.push('\\');
+                            text.push(e);
+                        }
                     }
                     j += 2;
                     continue;
@@ -482,6 +486,15 @@ mod tests {
         let t = toks(r#""a\nb\tc\"d""#);
         assert_eq!(t[0].kind, TokKind::Str);
         assert_eq!(t[0].text, "a\nb\tc\"d");
+    }
+
+    #[test]
+    fn windows路径里的反斜杠保留() {
+        let t = toks(r#""C:\Users\ASUS\Temp\out.mp4""#);
+        assert_eq!(t[0].text, r"C:\Users\ASUS\Temp\out.mp4");
+        // 认得的转义照旧生效
+        let t2 = toks(r#""a\nb""#);
+        assert_eq!(t2[0].text, "a\nb");
     }
 
     #[test]

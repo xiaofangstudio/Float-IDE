@@ -285,6 +285,15 @@ class ExprParser {
     }
     if (t.k === 'ident') {
       this.eat();
+      // f"…"：Python 风格 f-string 前缀。f 后面紧跟字符串时直接当插值文本，
+      // 与 "…{表达式}…" 等价（f 本身没有别的合法语义，不会误伤）。
+      if (t.v === 'f') {
+        const nx = this.cur;
+        if (nx && nx.k === 'str') {
+          this.eat();
+          return this.stringNode(nx);
+        }
+      }
       // f{项, 项, …}：逗号拼接字面量。不带引号的项当表达式，每项自动转显示文本，
       // 不用手写 str()；字符串里的空格原样保留，项之间的空格由词法层忽略。
       // 实现上包一层 str() 再用 + 折叠，AST 不加新节点，VM / AOT / 调试器自动支持。
