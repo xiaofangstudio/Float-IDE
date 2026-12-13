@@ -5869,7 +5869,7 @@ pub fn method_plain(o: &V, name: &str, args: &[V]) -> Result<V, String> {
         V::Str(s) => str_method(s, name, args),
         V::List(l) => list_method(l, name, args),
         V::Dict(d) => dict_method(d, name, args),
-        V::Bytes(b) => crate::builtins::bytes_method(b, name, args),
+        V::Bytes(b) => float_lang::builtins::bytes_method(b, name, args),
         other => Err(format!("{} 没有方法「{}」", other.to_display(), name)),
     }
 }

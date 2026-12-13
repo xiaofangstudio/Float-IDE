@@ -17,11 +17,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub type R<T> = Result<T, String>;
 
 /// 解析器要认的函数名表（`g.draw` 收敛成内建名用的就是这张表）
-pub const FUNCS: [&str; 48] = [
-    "open", "close", "running", "pump", "size", "frames", "threads", "caps", "offline", "pace",
+pub const FUNCS: [&str; 51] = [
+    "open", "close", "running", "pump", "size", "frames", "threads", "caps", "offline", "pace", "argv",
     "pipe", "pipe_set",
-    "mesh", "mesh_clear", "pos", "uv", "rgba", "normal", "emit", "tri", "quad", "cube", "mesh_data",
-    "texture", "texture_solid", "texture_size", "texture_free",
+    "mesh", "mesh_clear", "chunk_mesh", "pos", "uv", "rgba", "normal", "emit", "tri", "quad", "cube", "mesh_data",
+    "texture", "texture_bytes", "texture_solid", "texture_size", "texture_free",
     "ident", "mat", "persp", "ortho", "look", "trans", "scale", "rot", "mul", "mat_get",
     "begin", "clear", "clear_depth", "draw", "end", "stats", "light", "snapshot", "save", "fog", "fog_off",
 ];
@@ -896,6 +896,130 @@ fn text(v: &Value) -> String {
     }
 }
 
+/// 一块体素数据 → 一张网格。
+/// 三条规则叠出立体感：只画露在外面的面、图集里按类型取格子、每个角落按邻接算一层 AO。
+fn build_chunk_mesh(
+    data: &[u8],
+    sx: i32,
+    sy: i32,
+    sz: i32,
+    cols: i32,
+    rows: i32,
+    tex_of: &std::collections::HashMap<u8, [u8; 6]>,
+    pad: i32,
+    reuse: u32,
+) -> (u32, i32) {
+    let at = |x: i32, y: i32, z: i32| -> u8 {
+        if x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz {
+            0
+        } else {
+            data[((y * sz + z) * sx + x) as usize]
+        }
+    };
+    // 法线、四个角、两条切向轴、面朝向明暗。角按"从外面看逆时针"排。
+    const F: [([i32; 3], [[i32; 3]; 4], [i32; 3], [i32; 3], f32); 6] = [
+        ([0, 1, 0], [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]], [1, 0, 0], [0, 0, 1], 1.00),
+        ([0, -1, 0], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], [1, 0, 0], [0, 0, 1], 0.46),
+        ([1, 0, 0], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]], [0, 1, 0], [0, 0, 1], 0.79),
+        ([-1, 0, 0], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], [0, 1, 0], [0, 0, 1], 0.79),
+        ([0, 0, 1], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [1, 0, 0], [0, 1, 0], 0.64),
+        ([0, 0, -1], [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]], [1, 0, 0], [0, 1, 0], 0.64),
+    ];
+    let mut verts: Vec<Vert> = Vec::with_capacity(4096);
+    let mut idx: Vec<u32> = Vec::with_capacity(6144);
+    let mut faces = 0i32;
+    for y in 0..sy {
+        for z in pad..(sz - pad) {
+            for x in pad..(sx - pad) {
+                let t = at(x, y, z);
+                if t == 0 {
+                    continue;
+                }
+                let Some(guv) = tex_of.get(&t) else { continue };
+                for f in 0..6 {
+                    let (n, corners, t1, t2, shade) = F[f];
+                    if at(x + n[0], y + n[1], z + n[2]) != 0 {
+                        continue;
+                    }
+                    let base = verts.len() as u32;
+                    let (gu, gv) = if f == 0 {
+                        (guv[0], guv[1])
+                    } else if f == 1 {
+                        (guv[4], guv[5])
+                    } else {
+                        (guv[2], guv[3])
+                    };
+                    for i in 0..4 {
+                        let cn = corners[i];
+                        let s1 = (cn[0] * t1[0] + cn[1] * t1[1] + cn[2] * t1[2]) * 2 - 1;
+                        let s2 = (cn[0] * t2[0] + cn[1] * t2[1] + cn[2] * t2[2]) * 2 - 1;
+                        let ox = x + n[0];
+                        let oy = y + n[1];
+                        let oz = z + n[2];
+                        let a1 = at(ox + t1[0] * s1, oy + t1[1] * s1, oz + t1[2] * s1) != 0;
+                        let a2 = at(ox + t2[0] * s2, oy + t2[1] * s2, oz + t2[2] * s2) != 0;
+                        let cc = at(
+                            ox + t1[0] * s1 + t2[0] * s2,
+                            oy + t1[1] * s1 + t2[1] * s2,
+                            oz + t1[2] * s1 + t2[2] * s2,
+                        ) != 0;
+                        let occ = if a1 && a2 {
+                            3
+                        } else {
+                            a1 as i32 + a2 as i32 + cc as i32
+                        };
+                        let ao = match occ {
+                            0 => 1.0,
+                            1 => 0.86,
+                            2 => 0.70,
+                            _ => 0.55,
+                        };
+                        let sh = shade * ao;
+                        let uu = (gu as f32 + if i == 1 || i == 2 { 1.0 } else { 0.0 }) / cols as f32;
+                        let vv = (gv as f32 + if i >= 2 { 1.0 } else { 0.0 }) / rows as f32;
+                        verts.push(Vert {
+                            x: (x - pad + cn[0]) as f32,
+                            y: (y + cn[1]) as f32,
+                            z: (z - pad + cn[2]) as f32,
+                            u: uu,
+                            v: vv,
+                            r: sh,
+                            g: sh,
+                            b: sh,
+                            a: 1.0,
+                            nx: n[0] as f32,
+                            ny: n[1] as f32,
+                            nz: n[2] as f32,
+                        });
+                    }
+                    idx.push(base);
+                    idx.push(base + 1);
+                    idx.push(base + 2);
+                    idx.push(base);
+                    idx.push(base + 2);
+                    idx.push(base + 3);
+                    faces += 1;
+                }
+            }
+        }
+    }
+    let h = with_gpu(|g| {
+        if reuse > 0 && (reuse as usize) <= g.meshes.len() {
+            let m = &mut g.meshes[reuse as usize - 1];
+            m.verts = verts;
+            m.idx = idx;
+            return reuse;
+        }
+        g.meshes.push(Mesh {
+            verts,
+            idx,
+            cur: Vert { r: 1.0, g: 1.0, b: 1.0, a: 1.0, ..Default::default() },
+        });
+        g.meshes.len() as u32
+    });
+    (h, faces)
+}
+
 fn arg(args: &[Value], i: usize, what: &str) -> R<f64> {
     args.get(i).map(|v| num(v, what)).unwrap_or(Ok(0.0))
 }
@@ -1283,6 +1407,56 @@ pub fn call(f: &str, args: &[Value]) -> R<Value> {
             })?;
             Ok(Value::Null)
         }
+        /* 一块体素数据 → 一张网格：邻接剔面 + 图集 UV + 面朝向明暗 + 角落 AO。
+           参数：数据(bx) 宽 高 深 图集列 图集行 类型表[type,uTop,vTop,uSide,vSide,uBot,vBot]...
+           返回 [网格句柄, 面数]。每次挖放只重建受影响的那块，不碰整个世界。 */
+        "chunk_mesh" => {
+            let data: Vec<u8> = match args.first() {
+                Some(Value::Bytes(b)) => b.borrow().clone(),
+                Some(Value::List(l)) => l
+                    .borrow()
+                    .iter()
+                    .map(|v| num(v, "chunk_mesh").unwrap_or(0.0).clamp(0.0, 255.0) as u8)
+                    .collect(),
+                _ => return Err("chunk_mesh 第一个参数要一块字节缓冲".into()),
+            };
+            let sx = arg(args, 1, "chunk_mesh 宽")? as i32;
+            let sy = arg(args, 2, "chunk_mesh 高")? as i32;
+            let sz = arg(args, 3, "chunk_mesh 深")? as i32;
+            let cols = arg(args, 4, "chunk_mesh 图集列")?.max(1.0) as i32;
+            let rows = arg(args, 5, "chunk_mesh 图集行")?.max(1.0) as i32;
+            if sx <= 0 || sy <= 0 || sz <= 0 {
+                return Err("chunk_mesh 尺寸要是正数".into());
+            }
+            if data.len() < (sx * sy * sz) as usize {
+                return Err(format!(
+                    "chunk_mesh 数据不够：要 {} 字节，给了 {}",
+                    sx * sy * sz,
+                    data.len()
+                ));
+            }
+            let mut tex_of: std::collections::HashMap<u8, [u8; 6]> = std::collections::HashMap::new();
+            if let Some(Value::List(l)) = args.get(6) {
+                let l = l.borrow();
+                for c in l.chunks(7) {
+                    if c.len() == 7 {
+                        let t = num(&c[0], "chunk_mesh").unwrap_or(0.0).clamp(0.0, 255.0) as u8;
+                        let mut uv = [0u8; 6];
+                        for k in 0..6 {
+                            uv[k] = num(&c[k + 1], "chunk_mesh").unwrap_or(0.0).clamp(0.0, 63.0) as u8;
+                        }
+                        tex_of.insert(t, uv);
+                    }
+                }
+            }
+            let pad = args.get(7).map(|v| num(v, "chunk_mesh").unwrap_or(0.0) as i32).unwrap_or(0);
+            let reuse = args.get(8).and_then(|v| match v {
+                Value::Int(n) => Some(*n as u32),
+                _ => None,
+            }).unwrap_or(0);
+            let (h, faces) = build_chunk_mesh(&data, sx, sy, sz, cols, rows, &tex_of, pad, reuse);
+            Ok(Value::list(vec![Value::Int(h as i64), Value::Int(faces as i64)]))
+        }
         /* ── 纹理 ── */
         "texture" => {
             let p = args.first().map(text).unwrap_or_default();
@@ -1300,6 +1474,44 @@ pub fn call(f: &str, args: &[Value]) -> R<Value> {
                 g.texs.len()
             });
             Ok(Value::Int(h as i64))
+        }
+        /* 程序生成的像素直接当纹理：每像素 4 字节 R G B A。
+           没有素材文件也能有材质，图集、皮肤、云图都从这儿来。 */
+        "texture_bytes" => {
+            let w = arg(args, 0, "texture_bytes 宽")? as i32;
+            let h = arg(args, 1, "texture_bytes 高")? as i32;
+            if w <= 0 || h <= 0 {
+                return Err("texture_bytes 尺寸要是正数".into());
+            }
+            let data: Vec<u8> = match args.get(2) {
+                Some(Value::Bytes(b)) => b.borrow().clone(),
+                Some(Value::List(l)) => l
+                    .borrow()
+                    .iter()
+                    .map(|v| num(v, "texture_bytes").unwrap_or(0.0).clamp(0.0, 255.0) as u8)
+                    .collect(),
+                _ => return Err("texture_bytes 第三个参数要像素字节".into()),
+            };
+            if data.len() < (w * h * 4) as usize {
+                return Err(format!(
+                    "texture_bytes 像素不够：要 {} 字节，给了 {}",
+                    w * h * 4,
+                    data.len()
+                ));
+            }
+            let mut px = Vec::with_capacity((w * h) as usize);
+            for i in 0..(w * h) as usize {
+                let r = data[i * 4] as u32;
+                let gg = data[i * 4 + 1] as u32;
+                let b = data[i * 4 + 2] as u32;
+                let a = data[i * 4 + 3] as u32;
+                px.push((a << 24) | (r << 16) | (gg << 8) | b);
+            }
+            let hh = with_gpu(|g| {
+                g.texs.push(Tex { w: w as u32, h: h as u32, px });
+                g.texs.len()
+            });
+            Ok(Value::Int(hh as i64))
         }
         "texture_solid" => {
             let c = args.first().map(color_arg).unwrap_or(0xFFFFFFFF);
@@ -1437,6 +1649,9 @@ pub fn call(f: &str, args: &[Value]) -> R<Value> {
             });
             Ok(Value::Null)
         }
+        "argv" => Ok(Value::list(
+            std::env::args().map(|a| Value::str(&a)).collect(),
+        )),
         "pace" => {
             // 锁帧：自己空转会把一个核吃满，PC 上风扇直接起飞
             let fps = arg(args, 0, "cogl.pace")?.clamp(1.0, 1000.0);

@@ -241,7 +241,7 @@ export const IDE_CHAPTERS: Chapter[] = [
         ],
         "codes": [
           {
-            "code": "ask \"名字？\"\nstr 名字 = ans\nask \"年龄？\"\nprint(join(名字, \" 今年 \", ans, \" 岁\"))",
+            "code": "ask \"名字？\"\nstr name = ans\nask \"年龄？\"\nprint(join(name, \" 今年 \", ans, \" 岁\"))",
             "out": "名字？小方\n年龄？21\n小方 今年 21 岁",
             "ask": true
           }

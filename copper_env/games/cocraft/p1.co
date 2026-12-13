@@ -1,0 +1,38 @@
+import cogl as g
+import cogame2 as g2
+
+/* ══════════ COCRAFT · 方块世界 ══════════
+   一个区块 16 宽 64 高 16 深。地形只算不存，玩家改过的才记下来，
+   所以世界没有边界。材质、声音全部由这份代码当场画出来，不带任何素材文件。 */
+
+int CH = 16
+int CY = 64
+int VIEW = 4
+int ATL = 64
+
+/* ───── 噪声：整数坐标直接哈希，任意远都能算 ───── */
+fn 哈希(int a, int b, int s) {
+    int h = a * 374761393 + b * 668265263 + s * 1274126177
+    h = (h ^ (h >> 13)) * 1274126177
+    h = (h ^ (h >> 16)) * 2246822519
+    h = h ^ (h >> 13)
+    return (h & 65535) / 32768.0 - 1.0
+}
+
+fn 平滑(float t) {
+    return t * t * (3.0 - 2.0 * t)
+}
+
+fn 噪声(float px, float pz) {
+    float x0 = floor(px)
+    float z0 = floor(pz)
+    float fx = 平滑(px - x0)
+    float fz = 平滑(pz - z0)
+    int ix = int(x0)
+    int iz = int(z0)
+    float a = 哈希(ix, iz, 11)
+    float b = 哈希(ix + 1, iz, 11)
+    float c = 哈希(ix, iz + 1, 11)
+    float d = 哈希(ix + 1, iz + 1, 11)
+    float u = a + (b - a) * fx
+print(str(噪声(1.5, 2.5)))

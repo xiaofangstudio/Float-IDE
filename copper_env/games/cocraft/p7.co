@@ -1,0 +1,5 @@
+import cogl as g
+fn 加(int a, int b) {
+    return a + b
+}
+print(str(加(1, 2)))

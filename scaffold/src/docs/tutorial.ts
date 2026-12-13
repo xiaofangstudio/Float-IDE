@@ -83,18 +83,18 @@ export const CHAPTERS: Chapter[] = [
       },
       {
         id: 'keyword',
-        title: '变量名、类型名可以写中文',
-        lead: '标识符可以是中文，类型有中文别名；但关键字和内建函数一律用英文。',
+        title: '命名规范：标识符全用英文',
+        lead: '变量、函数、类名一律英文；中文只住在字符串和注释里。类型名有中文别名（整数 = int），但那是兼容，不是规范。',
         paras: [
-          '变量名、函数名、类名都能写中文，所以「血量」「背包」这种名字不用翻译成英文。',
+          '标识符一律用英文：变量用名词（health、chunkKeys），函数用动词开头（canWalk、drawSky），常量全大写。中文只出现在字符串和注释里，不参与命名 —— 这样跟标准库、跟现成工程放一起不会打架。',
           '类型也有中文别名（整数 = int），老代码能继续跑；但 if / for / fn / print 这些关键字不做中文版——中文关键字是易语言那条路，读起来反而更别扭，这里不走。'
         ],
         codes: [{
-          code: 'int 血量 = 100\nstr 名字 = "小方"\nprint(名字, 血量)\n\n/* 类型名有中文别名\n整数 数量 = 3\nprint(数量)',
+          code: 'int health = 100\nstr name = "小方"\nprint(name, health)\n\n/* 类型名有中文别名\nint count = 3\nprint(count)',
           out: '小方 100\n3'
         }],
         tips: [
-          { kind: 'warn', text: '别在同一段里一半英文一半中文地写关键字，读起来会很难受。建议整个工程统一。' }
+          { kind: 'warn', text: '一个工程里只准一种写法：全英文。混着写读起来别扭，也跟标准库的命名对不上。' }
         ]
       }
     ]
@@ -134,10 +134,10 @@ export const CHAPTERS: Chapter[] = [
         id: 'naming',
         title: '命名规则',
         paras: [
-          '变量名可以用中英文、数字、下划线，但不能以数字开头。中文名是合法的，写「总数」「平均分」都行。'
+          '命名字符集是英文字母、数字、下划线，不能以数字开头。风格固定：变量 lowerCamelCase（totalScore），常量 ALL_CAPS，函数 lowerCamelCase 且动词开头。中文名语法上合法，但工程规范不用。'
         ],
         codes: [{
-          code: 'int 总分 = 270\nfloat avg = 总分 / 3.0\nprint(avg)',
+          code: 'int totalScore = 270\nfloat avg = totalScore / 3.0\nprint(avg)',
           out: '90'
         }],
         tips: [
@@ -701,11 +701,11 @@ print(str(data.unique([1, 2, 2, 3])))`,
         codes: [{
           code: `import data
 
-list 学生 = [{"name": "老陈", "score": 88}, {"name": "阿方", "score": 93}, {"name": "小北", "score": 78}]
-for s in data.sort_by(学生, "score", "desc")
+list students = [{"name": "老陈", "score": 88}, {"name": "阿方", "score": 93}, {"name": "小北", "score": 78}]
+for s in data.sort_by(students, "score", "desc")
     print(s["name"] + " " + str(s["score"]))
 
-print("平均 " + str(data.avg(学生, "score")))
+print("平均 " + str(data.avg(students, "score")))
 print("中位 " + str(data.median([88, 93, 78])))`,
           out: '阿方 93\n老陈 88\n小北 78\n平均 86.333333333333\n中位 88'
         }],
@@ -723,8 +723,8 @@ print("中位 " + str(data.median([88, 93, 78])))`,
         codes: [{
           code: `import json
 
-str 文本 = "{\"name\": \"阿方\", \"scores\": [88, 93], \"ok\": true}"
-var d = json.parse(文本)
+str payload = "{\"name\": \"阿方\", \"scores\": [88, 93], \"ok\": true}"
+var d = json.parse(payload)
 print(d["name"])
 print(str(d["scores"]))
 print(json.stringify(d))`,

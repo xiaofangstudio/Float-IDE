@@ -1,0 +1,4 @@
+import cogl as g
+int h = 12345
+int D = (h ^ (h >> 16)) * 2246822519
+print(str(D))

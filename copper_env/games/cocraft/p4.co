@@ -1,0 +1,4 @@
+import cogl as g
+/* 一个区块 16 宽 64 高 16 深 */
+int CH = 16
+print(str(CH))

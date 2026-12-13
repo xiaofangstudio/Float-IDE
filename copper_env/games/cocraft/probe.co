@@ -1,0 +1,16 @@
+a = 7
+b = a ^ 3
+c = a >> 1
+d = a & 1
+print("xor=" + str(b) + " shr=" + str(c) + " and=" + str(d))
+print("floor=" + str(floor(3.7)) + " sin=" + str(sin(1.0)))
+x = 3.7
+print("mod=" + str(x % 2) + " intdiv=" + str(7 // 2))
+buf = bytes(4)
+buf[0] = 200
+print("bytes len=" + str(len(buf)) + " v=" + str(buf[0]))
+m = {}
+m["k"] = 5
+print("dict=" + str(m["k"]))
+print("abs=" + str(abs(-3)) + " sqrt=" + str(sqrt(9.0)))
+print("min=" + str(min(1, 2)) + " max=" + str(max(1, 2)))

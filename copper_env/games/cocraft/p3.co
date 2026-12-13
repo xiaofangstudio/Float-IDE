@@ -1,0 +1,4 @@
+import cogl as g
+import cogame2 as g2
+int CH = 16
+print(str(CH))

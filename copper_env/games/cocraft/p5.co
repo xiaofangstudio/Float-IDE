@@ -1,0 +1,4 @@
+import cogl as g
+/* ══════════ COCRAFT · 方块世界 ══════════ */
+int CH = 16
+print(str(CH))

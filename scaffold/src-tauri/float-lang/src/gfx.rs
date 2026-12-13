@@ -805,14 +805,8 @@ pub fn mouse_lock(on: bool) {
                 SetCursorPos(c.x, c.y);
                 s.lock_cx = c.x;
                 s.lock_cy = c.y;
-                // 夹住，省得切窗口前跑出去
-                let mut s4 = [0i32; 4];
-                GetClientRect(s.hwnd as isize, &mut s4);
-                let mut a = PtRaw { x: s4[0], y: s4[1] };
-                let mut z = PtRaw { x: s4[2], y: s4[3] };
-                ClientToScreen(s.hwnd as isize, &mut a);
-                ClientToScreen(s.hwnd as isize, &mut z);
-                ClipCursor(&[a.x, a.y, z.x, z.y]);
+                // 不夹光标：万一进程被强杀，夹过的光标会留在屏幕上动不了
+                // 靠每帧 SetCursorPos 回中心就够了
             } else {
                 ClipCursor(std::ptr::null());
                 ShowCursor(1);
@@ -866,6 +860,9 @@ pub fn key_pressed(vk: u32) -> bool {
 pub fn close_window() {    WIN.with(|w| {
         if let Some(s) = w.borrow_mut().take() {
             unsafe {
+                // 退出前一定要把光标还回去，否则强杀一次就永远看不见鼠标
+                ClipCursor(std::ptr::null());
+                while ShowCursor(1) < 0 {}
                 DestroyWindow(s.hwnd);
             }
         }

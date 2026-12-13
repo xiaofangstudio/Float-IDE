@@ -225,8 +225,8 @@ export const NAMESPACES: Record<string, readonly string[]> = {
   cogl: [
     'open', 'close', 'running', 'pump', 'size', 'frames', 'threads', 'caps', 'offline', 'pace',
     'pipe', 'pipe_set',
-    'mesh', 'mesh_clear', 'pos', 'uv', 'rgba', 'normal', 'emit', 'tri', 'quad', 'cube', 'mesh_data',
-    'texture', 'texture_solid', 'texture_size', 'texture_free',
+    'mesh', 'mesh_clear', 'chunk_mesh', 'pos', 'uv', 'rgba', 'normal', 'emit', 'tri', 'quad', 'cube', 'mesh_data',
+    'texture', 'texture_bytes', 'texture_solid', 'texture_size', 'texture_free',
     'ident', 'mat', 'persp', 'ortho', 'look', 'trans', 'scale', 'rot', 'mul', 'mat_get',
     'begin', 'clear', 'clear_depth', 'draw', 'end', 'stats', 'light', 'snapshot', 'save', 'fog', 'fog_off'
   ],

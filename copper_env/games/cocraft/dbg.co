@@ -1,0 +1,573 @@
+import cogl as g
+import cogame2 as g2
+
+/* ══════════ COCRAFT · 方块世界 ══════════
+/* 区块 16 宽 64 高 16 深，地形纯算不存，世界没有边界。
+/* 贴图全部由这份代码当场画出来，不带任何素材文件。
+
+int CH = 16
+int CH2 = 18
+int CY = 64
+int VIEW = 7
+int ATL = 64
+int W = 960
+int H = 540
+
+float 眼高 = 1.62
+float 步速 = 0.17
+float 灵敏 = 0.13
+
+float px = 8.0
+float pz = 8.0
+float py = 0.0
+float yaw = 18.0
+float pitch = -10.0
+
+float 天时 = 0.08
+int 帧 = 0
+int 限帧 = 300
+str 拍路 = "D:/20533/deskbox/fangwork/Float/copper_env/games/cocraft/shot.bmp"
+int 上次挖 = -99
+int 上次放 = -99
+float 挥手 = 0.0
+
+dict 数据 = {}
+dict 网格 = {}
+dict 块x = {}
+dict 块z = {}
+list 键表 = []
+list 空闲 = []
+
+list 表 = [1, 0, 0, 1, 0, 2, 0, 2, 0, 1, 0, 1, 0, 1]
+
+int p = 0
+int atlas = 0
+int pSky = 0
+int pSel = 0
+int mSky = 0
+int mCube = 0
+int proj = 0
+
+/* ───── 噪声 ─────
+fn 哈希(a, b, s) {
+    float x = sin(a * 12.9898 + b * 78.233 + s * 37.719) * 43758.5453
+    return x - floor(x)
+}
+
+fn 平滑(t) {
+    return t * t * (3.0 - 2.0 * t)
+}
+
+fn 噪声(nx, nz) {
+    float x0 = floor(nx)
+    float z0 = floor(nz)
+    float fx = 平滑(nx - x0)
+    float fz = 平滑(nz - z0)
+    int ix = int(x0)
+    int iz = int(z0)
+    float a = 哈希(ix, iz, 11)
+    float b = 哈希(ix + 1, iz, 11)
+    float c = 哈希(ix, iz + 1, 11)
+    float d = 哈希(ix + 1, iz + 1, 11)
+    float u = a + (b - a) * fx
+    float w = c + (d - c) * fx
+    return (u + (w - u) * fz) * 2.0 - 1.0
+}
+
+fn 地形高(wx, wz) {
+    float h = 30.0
+    h = h + 噪声(wx * 0.012, wz * 0.012) * 13.0
+    h = h + 噪声(wx * 0.045, wz * 0.045) * 4.5
+    h = h + 噪声(wx * 0.16, wz * 0.16) * 1.4
+    int hi = int(h)
+    if hi < 2 {
+        hi = 2
+    }
+    if hi > CY - 6 {
+        hi = CY - 6
+    }
+    return hi
+}
+
+/* ───── 区块：18×64×18，四周多一圈，边上也能剔面 ─────
+fn 建区块(cx, cz) {
+    var b = bytes(CH2 * CY * CH2)
+    for z in range(CH2) {
+        for x in range(CH2) {
+            int h = 地形高(cx * CH + x - 1, cz * CH + z - 1)
+            for y in range(h) {
+                int t = 2
+                if y == h - 1 {
+                    t = 1
+                }
+                b[(y * CH2 + z) * CH2 + x] = t
+            }
+        }
+    }
+    return b
+}
+
+/* ───── 图集：16 像素一格 4x4 格 ─────
+fn 放像素(pp, w, x, y, r, gg, b) {
+    int i = (y * w + x) * 4
+    pp[i] = r
+    pp[i + 1] = gg
+    pp[i + 2] = b
+    pp[i + 3] = 255
+}
+
+fn 造图集() {
+    var pp = bytes(ATL * ATL * 4)
+    for gy in range(4) {
+        for gx in range(4) {
+            for j in range(16) {
+                for i in range(16) {
+                    float d = (哈希(i, j, gx * 7 + gy * 31) - 0.5) * 30.0
+                    int r = 24
+                    int gg = 24
+                    int b = 28
+                    if gx == 0 && gy == 0 {
+                        r = int(92 + d)
+                        gg = int(150 + d)
+                        b = int(66 + d)
+                        if 哈希(i, j, 77) > 0.5 {
+                            r = r + 16
+                            gg = gg + 18
+                            b = b + 10
+                        }
+                    }
+                    if gx == 1 && gy == 0 {
+                        int edge = 5 + int(哈希(i, 0, 31) * 2.5)
+                        if j < edge {
+                            r = int(88 + d)
+                            gg = int(144 + d)
+                            b = int(62 + d)
+                        } else {
+                            r = int(136 + d)
+                            gg = int(100 + d)
+                            b = int(70 + d)
+                            if 哈希(i, j, 55) > 0.7 {
+                                r = r - 14
+                            }
+                        }
+                    }
+                    if gx == 2 && gy == 0 {
+                        r = int(138 + d)
+                        gg = int(102 + d)
+                        b = int(72 + d)
+                        if 哈希(i, j, 55) > 0.68 {
+                            r = r - 16
+                        }
+                    }
+                    if gx == 0 && gy == 1 {
+                        int s = int(126 + d)
+                        if 哈希(i, j, 913) > 0.63 {
+                            s = s - 20
+                        }
+                        if 哈希(i, j, 157) > 0.9 {
+                            s = s + 18
+                        }
+                        r = s
+                        gg = s
+                        b = s + 3
+                    }
+                    放像素(pp, ATL, gx * 16 + i, gy * 16 + j, r, gg, b)
+                }
+            }
+        }
+    }
+    return pp
+}
+
+/* ───── 命令行 ─────
+list 参 = g.argv()
+int ai = 0
+for a in 参 {
+    if a == "--frames" {
+        限帧 = int(参[ai + 1])
+    }
+    if a == "--shot" {
+        拍路 = 参[ai + 1]
+    }
+    ai = ai + 1
+}
+
+fn 朝向(y, pi) {
+    float ry = y * 0.0174532925
+    float rp = pi * 0.0174532925
+    float fx = sin(ry) * cos(rp)
+    float fy = sin(rp)
+    float fz = cos(ry) * cos(rp)
+    return [fx, fy, fz]
+}
+
+/* ───── 世界存取 ─────
+fn 键(cx, cz) {
+    return str(cx) + "," + str(cz)
+}
+
+fn 有块(wx, wy, wz) {
+    if wy < 0 || wy >= CY {
+        return 0
+    }
+    int cx = int(floor(wx / 16.0))
+    int cz = int(floor(wz / 16.0))
+    str k = 键(cx, cz)
+    if 数据.has(k) == false {
+        return 0
+    }
+    var bb = 数据[k]
+    int lx = wx - cx * CH + 1
+    int lz = wz - cz * CH + 1
+    return bb[(wy * CH2 + lz) * CH2 + lx]
+}
+
+fn 重建(cx, cz) {
+    str k = 键(cx, cz)
+    if 数据.has(k) == false {
+        return
+    }
+    var bb = 数据[k]
+    int old = 0
+    if 网格.has(k) {
+        old = 网格[k]
+    }
+    list r = g.chunk_mesh(bb, CH2, CY, CH2, 4, 4, 表, 1, old)
+    网格[k] = r[0]
+}
+
+fn 载入(cx, cz) {
+    str k = 键(cx, cz)
+    if 数据.has(k) {
+        return
+    }
+    var b = 建区块(cx, cz)
+    int old = 0
+    if 空闲.len() > 0 {
+        old = 空闲.pop()
+    }
+    list r = g.chunk_mesh(b, CH2, CY, CH2, 4, 4, 表, 1, old)
+    数据[k] = b
+    网格[k] = r[0]
+    块x[k] = cx
+    块z[k] = cz
+    键表.push(k)
+}
+
+fn 改块(wx, wy, wz, t) {
+    if wy < 0 || wy >= CY {
+        return
+    }
+    int cx = int(floor(wx / 16.0))
+    int cz = int(floor(wz / 16.0))
+    str k = 键(cx, cz)
+    if 数据.has(k) == false {
+        return
+    }
+    var bb = 数据[k]
+    int lx = wx - cx * CH + 1
+    int lz = wz - cz * CH + 1
+    bb[(wy * CH2 + lz) * CH2 + lx] = t
+    重建(cx, cz)
+    if lx <= 1 {
+        重建(cx - 1, cz)
+    }
+    if lx >= CH2 - 2 {
+        重建(cx + 1, cz)
+    }
+    if lz <= 1 {
+        重建(cx, cz - 1)
+    }
+    if lz >= CH2 - 2 {
+        重建(cx, cz + 1)
+    }
+}
+
+/* ───── 射线：一格一格往前走，撞上就算 ─────
+fn 射线(ox, oy, oz, dx, dy, dz) {
+    int ix = int(floor(ox))
+    int iy = int(floor(oy))
+    int iz = int(floor(oz))
+    int sx = 1
+    if dx < 0.0 {
+        sx = -1
+    }
+    int sy = 1
+    if dy < 0.0 {
+        sy = -1
+    }
+    int sz = 1
+    if dz < 0.0 {
+        sz = -1
+    }
+    float tdx = 1000000.0
+    float tdy = 1000000.0
+    float tdz = 1000000.0
+    float tmx = 1000000.0
+    float tmy = 1000000.0
+    float tmz = 1000000.0
+    if dx > 0.00001 {
+        tdx = 1.0 / dx
+        tmx = (ix + 1.0 - ox) / dx
+    }
+    if dx < -0.00001 {
+        tdx = -1.0 / dx
+        tmx = (ox - ix) / -dx
+    }
+    if dy > 0.00001 {
+        tdy = 1.0 / dy
+        tmy = (iy + 1.0 - oy) / dy
+    }
+    if dy < -0.00001 {
+        tdy = -1.0 / dy
+        tmy = (oy - iy) / -dy
+    }
+    if dz > 0.00001 {
+        tdz = 1.0 / dz
+        tmz = (iz + 1.0 - oz) / dz
+    }
+    if dz < -0.00001 {
+        tdz = -1.0 / dz
+        tmz = (oz - iz) / -dz
+    }
+    int nx = 0
+    int ny = 0
+    int nz = 0
+    int n = 0
+    while n < 160 {
+        if tmx < tmy && tmx < tmz {
+            ix = ix + sx
+            tmx = tmx + tdx
+            nx = -sx
+            ny = 0
+            nz = 0
+        } else {
+            if tmy < tmz {
+                iy = iy + sy
+                tmy = tmy + tdy
+                nx = 0
+                ny = -sy
+                nz = 0
+            } else {
+                iz = iz + sz
+                tmz = tmz + tdz
+                nx = 0
+                ny = 0
+                nz = -sz
+            }
+        }
+        if 有块(ix, iy, iz) != 0 {
+            return [1, ix, iy, iz, nx, ny, nz]
+        }
+        n = n + 1
+    }
+    return [0, 0, 0, 0, 0, 0, 0]
+}
+
+/* ───── 天色 ─────
+fn 混(a, b, t) {
+    return a + (b - a) * t
+}
+
+fn 天色(t) {
+    float h = 0.0 - cos(t * 6.2831853)
+    float a = (h + 1.0) * 0.5
+    float 霞 = 1.0 - abs(h) * 3.2
+    if 霞 < 0.0 {
+        霞 = 0.0
+    }
+    float rt = 混(0.02, 0.36, a)
+    float gt = 混(0.05, 0.62, a)
+    float bt = 混(0.14, 0.93, a)
+    float rb = 混(0.08, 0.82, a)
+    float gb = 混(0.10, 0.90, a)
+    float bb = 混(0.24, 0.98, a)
+    rb = 混(rb, 0.99, 霞 * 0.72)
+    gb = 混(gb, 0.56, 霞 * 0.72)
+    bb = 混(bb, 0.32, 霞 * 0.72)
+    return [rt, gt, bt, rb, gb, bb, a]
+}
+
+fn 画天空(c) {
+    g.mesh_clear(mSky)
+    g.pos(mSky, -1, 1, 0)
+    g.rgba(mSky, c[0], c[1], c[2], 1.0)
+    int a0 = g.emit(mSky)
+    g.pos(mSky, 1, 1, 0)
+    g.rgba(mSky, c[0], c[1], c[2], 1.0)
+    int a1 = g.emit(mSky)
+    g.pos(mSky, 1, -1, 0)
+    g.rgba(mSky, c[3], c[4], c[5], 1.0)
+    int a2 = g.emit(mSky)
+    g.pos(mSky, -1, -1, 0)
+    g.rgba(mSky, c[3], c[4], c[5], 1.0)
+    int a3 = g.emit(mSky)
+    g.tri(mSky, a0, a1, a2)
+    g.tri(mSky, a0, a2, a3)
+    g.draw(pSky, mSky, g.ortho(-1, 1, 1, -1, -1, 1), 0)
+}
+
+/* ───── 开局 ─────
+g.open(W, H, "COCRAFT")
+p = g.pipe("tex")
+g.pipe_set(p, "nearest", true)
+atlas = g.texture_bytes(ATL, ATL, 造图集())
+proj = g.persp(74, 960.0 / 540.0, 0.06, 260)
+pSky = g.pipe("flat")
+g.pipe_set(pSky, "cull", false)
+g.pipe_set(pSky, "depth", false)
+pSel = g.pipe("flat")
+g.pipe_set(pSel, "blend", "add")
+mSky = g.mesh()
+mCube = g.mesh()
+g.rgba(mCube, 0.10, 0.10, 0.10, 1.0)
+g.cube(mCube, 1.008)
+
+py = 地形高(8, 8) + 3.0
+g2.mouse_lock(true)
+
+/* ───── 主循环 ─────
+while g.running() {
+    if 限帧 > 0 && 帧 >= 限帧 {
+        break
+    }
+
+    list dm = g2.mouse_move()
+    yaw = yaw + dm[0] * 灵敏
+    pitch = pitch - dm[1] * 灵敏
+    if pitch > 89.0 {
+        pitch = 89.0
+    }
+    if pitch < -89.0 {
+        pitch = -89.0
+    }
+    if yaw >= 360.0 {
+        yaw = yaw - 360.0
+    }
+    if yaw < 0.0 {
+        yaw = yaw + 360.0
+    }
+
+    list f = 朝向(yaw, 0)
+    if g2.down(87) {
+        px = px + f[0] * 步速
+        pz = pz + f[2] * 步速
+    }
+    if g2.down(83) {
+        px = px - f[0] * 步速
+        pz = pz - f[2] * 步速
+    }
+    if g2.down(65) {
+        px = px + f[2] * 步速
+        pz = pz - f[0] * 步速
+    }
+    if g2.down(68) {
+        px = px - f[2] * 步速
+        pz = pz + f[0] * 步速
+    }
+
+    int gy0 = int(floor(py - 眼高))
+    int 接地 = 有块(int(floor(px)), gy0, int(floor(pz)))
+    if 接地 != 0 {
+        py = gy0 + 1 + 眼高
+    }
+
+    /* 载入视野：一帧四块
+    int pcx = int(floor(px / 16.0))
+    int pcz = int(floor(pz / 16.0))
+    int 造了 = 0
+    for dz in range(-VIEW, VIEW + 1) {
+        for dx in range(-VIEW, VIEW + 1) {
+            if 造了 < 4 {
+                if 数据.has(键(pcx + dx, pcz + dz)) == false {
+                    载入(pcx + dx, pcz + dz)
+                    造了 = 造了 + 1
+                }
+            }
+        }
+    }
+
+    /* 卸载走远的
+    int i = 键表.len() - 1
+    while i >= 0 {
+        str k = 键表[i]
+        int dx2 = 块x[k] - pcx
+        int dz2 = 块z[k] - pcz
+        if dx2 > VIEW + 2 || dx2 < -VIEW - 2 || dz2 > VIEW + 2 || dz2 < -VIEW - 2 {
+            空闲.push(网格[k])
+            数据.remove(k)
+            网格.remove(k)
+            块x.remove(k)
+            块z.remove(k)
+            键表.remove(i)
+        }
+        i = i - 1
+    }
+
+    /* 挖 / 放
+    list fd = 朝向(yaw, pitch)
+    list 击 = 射线(px, py, pz, fd[0], fd[1], fd[2])
+    if g2.mouse_down() && 帧 - 上次挖 > 12 && 击[0] == 1 {
+        改块(击[1], 击[2], 击[3], 0)
+        上次挖 = 帧
+        挥手 = 1.0
+    }
+    if g2.rclick() && 帧 - 上次放 > 12 && 击[0] == 1 {
+        int bx = 击[1] + 击[4]
+        int by = 击[2] + 击[5]
+        int bz = 击[3] + 击[6]
+        float dx3 = bx + 0.5 - px
+        float dy3 = by + 0.5 - (py - 眼高)
+        float dz3 = bz + 0.5 - pz
+        if dx3 * dx3 + dy3 * dy3 + dz3 * dz3 > 2.2 {
+            if 有块(bx, by, bz) == 0 {
+                改块(bx, by, bz, 1)
+                上次放 = 帧
+                挥手 = 1.0
+            }
+        }
+    }
+
+    /* 画
+    天时 = 天时 + 0.000014
+    if 天时 >= 1.0 {
+        天时 = 0.0
+    }
+    list c = 天色(天时)
+    float 太阳 = 0.0 - cos(天时 * 6.2831853)
+    float ang = (天时 - 0.25) * 6.2831853
+    g.light(cos(ang) * 0.5, sin(ang) + 0.35, 0.45, 混(0.16, 0.42, (太阳 + 1.0) * 0.5))
+
+    g.begin()
+    int 清 = 4278190080 + int(c[3] * 255) * 65536 + int(c[4] * 255) * 256 + int(c[5] * 255)
+    g.clear(清)
+    g.fog(52.0, 118.0)
+    画天空(c)
+
+    int vp = g.mul(proj, g.look(px, py, pz, px + fd[0], py + fd[1], pz + fd[2], 0, 1, 0))
+    for k in 键表 {
+        int ox = 块x[k] * CH
+        int oz = 块z[k] * CH
+        g.draw(p, 网格[k], g.mul(vp, g.trans(ox, 0, oz)), atlas)
+    }
+
+    /* 选中的方块微微发亮
+    if 击[0] == 1 {
+        g.draw(pSel, mCube, g.mul(vp, g.trans(击[1] + 0.5, 击[2] + 0.5, 击[3] + 0.5)), 0)
+    }
+
+    g.end()
+    if 帧 == 299 {
+        throw str(g.stats())
+    }
+
+    if 挥手 > 0.0 {
+        挥手 = 挥手 - 0.09
+    }
+    g.pace(60)
+    帧 = 帧 + 1
+}
+
+if 拍路 != "" {
+    g.snapshot(拍路)
+}

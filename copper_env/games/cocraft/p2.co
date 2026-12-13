@@ -1,0 +1,3 @@
+import cogl as g
+int CH = 16
+print(str(CH))

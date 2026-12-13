@@ -1,0 +1,5 @@
+import cogl as g
+int A = 8
+int B = A >> 2
+int C = A ^ 3
+print(str(B) + "," + str(C))

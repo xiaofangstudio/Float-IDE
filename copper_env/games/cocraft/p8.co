@@ -1,0 +1,5 @@
+import cogl as g
+int A = 1
+if A < 2 { A = 3 }
+for i in range(-2, 3) { A = A + i }
+print(str(A))
