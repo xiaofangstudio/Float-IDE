@@ -104,6 +104,7 @@ enum IterSrc {
     List(crate::value::ListRef),
     Dict(crate::value::DictRef),
     Ptr(crate::value::PtrRef),
+    Bytes(std::rc::Rc<std::cell::RefCell<Vec<u8>>>),
     Owned(Vec<Value>),
 }
 
@@ -124,6 +125,7 @@ impl IterSrc {
                     _ => None,
                 }
             }
+            IterSrc::Bytes(b) => b.borrow().get(i).map(|x| Value::Int(*x as i64)),
         }
     }
 }
@@ -2899,6 +2901,11 @@ pub fn index_get(obj: &Value, idx: &Value) -> Result<Value, String> {
             let i = norm_index(idx, chars.len())?;
             Ok(Value::string(chars[i].to_string()))
         }
+        Value::Bytes(b) => {
+            let v = b.borrow();
+            let i = norm_index(idx, v.len())?;
+            Ok(Value::Int(v[i] as i64))
+        }
         Value::Dict(d) => {
             // 缺键给 null：Copper 是拿来处理脏 JSON 的，可选字段缺失不该让整段脚本崩。
             // 要严格就用 data.require(d, 键)，它缺键会抛「字典里没有键」。
@@ -2984,6 +2991,18 @@ pub fn slice_value(obj: &Value, from: &Value, to: &Value) -> Result<Value, Strin
             };
             Ok(Value::string(out))
         }
+        Value::Bytes(raw) => {
+            let v = raw.borrow();
+            let len = v.len() as i64;
+            let a = edge(from, 0, len)?;
+            let b = edge(to, len, len)?;
+            let out: Vec<u8> = if a <= b {
+                v[a as usize..b as usize].to_vec()
+            } else {
+                Vec::new()
+            };
+            Ok(Value::bytes_from(out))
+        }
         other => Err(format!(
             "这个类型不支持切片（只有列表和字符串能切）：{}",
             other.to_display()
@@ -3003,6 +3022,21 @@ pub fn index_set(obj: &Value, idx: &Value, val: Value) -> Result<(), String> {
             let key = key_text(idx);
             crate::limits::guard_dict(d.borrow().len(), 1)?;
             d.borrow_mut().set_str(key.as_ref(), val.clone_deep());
+            Ok(())
+        }
+        Value::Bytes(b) => {
+            let len = b.borrow().len();
+            let i = norm_index(idx, len)?;
+            let n = match &val {
+                Value::Int(n) => *n,
+                Value::Float(f) => *f as i64,
+                Value::Bool(x) => *x as i64,
+                other => return Err(format!("bytes 只能写 0~255 的整数，得到 {}", other.to_display())),
+            };
+            if !(0..=255).contains(&n) {
+                return Err(format!("bytes 只能写 0~255，得到 {}", n));
+            }
+            b.borrow_mut()[i] = n as u8;
             Ok(())
         }
         Value::Ptr(p) => {
@@ -3076,6 +3110,10 @@ fn iter_source(v: &Value) -> Result<(IterSrc, usize), String> {
         Value::Dict(d) => {
             let n = d.borrow().len();
             Ok((IterSrc::Dict(Rc::clone(d)), n))
+        }
+        Value::Bytes(b) => {
+            let n = b.borrow().len();
+            Ok((IterSrc::Bytes(Rc::clone(b)), n))
         }
         Value::Ptr(p) => {
             let m = p.borrow();

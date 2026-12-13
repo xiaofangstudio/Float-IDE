@@ -90,7 +90,7 @@ export function ConsoleDock({ lines, askQuestion, onAnswer, running, stateText, 
       ) : tab === 'console' ? (
         <div className="console-wrap">
           <div className="console-list" ref={listRef}>
-            {lines.length === 0 && <div className="muted" style={{ padding: '6px 2px' }}>输出会显示在这里。F5 运行，F6 调试（支持断点与单步）。</div>}
+            {lines.length === 0 && <div className="muted" style={{ padding: '6px 2px' }} />}
             {lines.map((l, i) => {
               // 脚本自己的输出不打标签，看着就像真控制台；
               // 调试输出三档带级别标签（报告/警告/报错，蓝/黄/红）；

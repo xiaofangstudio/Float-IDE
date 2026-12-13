@@ -219,6 +219,36 @@ export const NAMESPACES: Record<string, readonly string[]> = {
     'tri3', 'triangle3', 'line3', 'text3', 'project',
     // 2D 效果与碰撞
     'vgrad', 'pixel', 'alpha_rect', 'alpha_circle', 'glow', 'hit_box', 'aabb'
+  ],
+  /* 下面三个是 Rust 内核里的图形库，只在桌面版跑（F5 / F6）。
+   * 词表放这里是为了补全和语义检查，浏览器预览里调用会走「桌面版功能」提示。 */
+  cogl: [
+    'open', 'close', 'running', 'pump', 'size', 'frames', 'threads', 'caps', 'offline', 'pace',
+    'pipe', 'pipe_set',
+    'mesh', 'mesh_clear', 'pos', 'uv', 'rgba', 'normal', 'emit', 'tri', 'quad', 'cube', 'mesh_data',
+    'texture', 'texture_solid', 'texture_size', 'texture_free',
+    'ident', 'mat', 'persp', 'ortho', 'look', 'trans', 'scale', 'rot', 'mul', 'mat_get',
+    'begin', 'clear', 'clear_depth', 'draw', 'end', 'stats', 'light', 'snapshot', 'save', 'fog', 'fog_off'
+  ],
+  cogame2: [
+    'open', 'close', 'running', 'begin', 'end', 'clear', 'size', 'camera',
+    'sprite', 'sprite_tint', 'sprite_rot', 'sprite_flip', 'sprite_frame',
+    'rect', 'rect_line', 'line', 'circle', 'ring', 'triangle',
+    'text', 'text_box', 'text_width',
+    'stats', 'snapshot',
+    'key', 'down', 'pressed', 'mouse', 'mouse_down', 'click',
+    'mouse_lock', 'mouse_move', 'mright', 'rclick', 'wheel',
+    'aabb', 'circle_hit', 'point_in',
+    'sound', 'music', 'stop_sound',
+    'particles', 'p_emit', 'p_update'
+  ],
+  cogame3: [
+    'open', 'close', 'running', 'begin', 'end', 'clear', 'size',
+    'camera', 'orbit', 'look', 'fov', 'cam',
+    'cube', 'plane', 'sphere', 'cylinder', 'obj', 'gltf', 'mesh', 'voxels', 'bake',
+    'pos', 'uv', 'rgba', 'normal', 'emit', 'tri', 'quad', 'text',
+    'draw', 'draw_tint', 'draw_tex',
+    'light', 'fog', 'shadow', 'pipe', 'stats', 'snapshot', 'grid'
   ]
 };
 
@@ -237,7 +267,8 @@ export const stdlibFunctionsOf = (ns: string): readonly string[] => NAMESPACES[n
 
 const CATEGORY: Record<string, string> = {
   os: '系统', data: '数据', json: 'JSON', time: '时间', random: '随机', ui: '终端界面', re: '正则', net: '网络',
-  cmo: '影片', cogame: '2D / 3D 游戏', math: '数学'
+  cmo: '影片', cogame: '2D / 3D 游戏', math: '数学',
+  cogl: '底层图形', cogame2: '2D 游戏', cogame3: '3D 游戏'
 };
 
 /* ───────────────────────── 规格注册 ───────────────────────── */

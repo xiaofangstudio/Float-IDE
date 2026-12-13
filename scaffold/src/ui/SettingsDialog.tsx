@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { NumberField } from './NumberField';
 import { applySettings, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings, type ThemeMode } from './settings';
 import { applyAppearance, loadAppearance, saveAppearance, type Appearance } from './appearance';
 import { api, isTauriEnv, type CopperEnvInfo } from '../core/tauri';
@@ -157,24 +158,19 @@ export function SettingsDialog({ onClose, onAppearance, onAbout, embedded }: { o
                   <button className="btn" onClick={() => { onClose(); onAppearance(); }}>自定义背景…</button>
                 </Row>
               )}
-              {bg.bg && <Hint>已设置背景图 · 面板已换磨砂</Hint>}
               {bg.bg && (
                 <>
                   <Row label="磨砂程度">
-                    <input type="range" min={0} max={24} value={bg.blur}
-                      onChange={(e) => setA({ blur: Number(e.target.value) })} />
-                    <b>{bg.blur}px</b>
+                    <NumberField value={bg.blur} min={0} max={24} suffix="px" width={62}
+                      onChange={(v) => setA({ blur: v })} />
                   </Row>
-                  <Hint>磨砂越大背景越柔、面板越透。0 就是高清原图贴在后面。</Hint>
                   <Row label="图片浓度">
-                    <input type="range" min={10} max={100} value={Math.round(bg.opacity * 100)}
-                      onChange={(e) => setA({ opacity: Number(e.target.value) / 100 })} />
-                    <b>{Math.round(bg.opacity * 100)}%</b>
+                    <NumberField value={Math.round(bg.opacity * 100)} min={10} max={100} suffix="%" width={62}
+                      onChange={(v) => setA({ opacity: v / 100 })} />
                   </Row>
                   <Row label="压暗">
-                    <input type="range" min={0} max={90} value={Math.round(bg.dim * 100)}
-                      onChange={(e) => setA({ dim: Number(e.target.value) / 100 })} />
-                    <b>{Math.round(bg.dim * 100)}%</b>
+                    <NumberField value={Math.round(bg.dim * 100)} min={0} max={90} suffix="%" width={62}
+                      onChange={(v) => setA({ dim: v / 100 })} />
                   </Row>
                 </>
               )}
@@ -182,8 +178,8 @@ export function SettingsDialog({ onClose, onAppearance, onAbout, embedded }: { o
 
             <Section id="editor" title="编辑器" note="字体与缩进">
               <Row label="字号">
-                <input type="range" min={10} max={28} value={s.fontSize} onChange={(e) => set('fontSize', Number(e.target.value))} />
-                <b>{s.fontSize}px</b>
+                <NumberField value={s.fontSize} min={10} max={28} suffix="px" width={62}
+                  onChange={(v) => set('fontSize', v)} />
               </Row>
               <Row label="缩进">
                 <div className="seg">
@@ -201,30 +197,18 @@ export function SettingsDialog({ onClose, onAppearance, onAbout, embedded }: { o
               <Row label="紧凑模式">
                 <button className={`switch ${s.compact ? 'on' : ''}`} onClick={() => set('compact', !s.compact)}><span /></button>
               </Row>
-              <Hint>行高与内边距收紧，一屏能多看几行代码。喜欢宽松的可以关掉。</Hint>
               <Row label="界面动画">
                 <button className={`switch ${s.animations ? 'on' : ''}`} onClick={() => set('animations', !s.animations)}><span /></button>
               </Row>
-              <Hint>面板淡入、按钮悬停位移等。关掉后界面瞬间响应，不拖泥带水。</Hint>
               <Row label="补全详情面板">
                 <button className={`switch ${s.suggestDocs ? 'on' : ''}`} onClick={() => set('suggestDocs', !s.suggestDocs)}><span /></button>
               </Row>
-              <Hint>补全时在右侧显示这个函数的说明与用法。关掉只留候选列表。</Hint>
               <Row label="智能补全">
                 <button className={`switch ${s.smartComplete ? 'on' : ''}`} onClick={() => set('smartComplete', !s.smartComplete)}><span /></button>
               </Row>
-              <Hint>
-                本地统计模型：只用工程里的 Copper 代码学词对搭配，结合当前作用域给候选排序，
-                不联网、不上传、不存源码。默认开启；改哪个文件只重算哪个（空闲时才算），
-                不会让 CPU 一直转。关掉则只按固定优先级排序。
-              </Hint>
               <Row label="行内续写">
                 <button className={`switch ${s.inlineSuggest ? 'on' : ''}`} onClick={() => set('inlineSuggest', !s.inlineSuggest)}><span /></button>
               </Row>
-              <Hint>
-                行尾打完空格后，给出一个词的灰色建议（来自同一份本地统计），Tab 接受、Esc 忽略。
-                只在置信度够高时才出现，不打断正常打字。
-              </Hint>
             </Section>
 
             <Section id="files" title="文件与运行" note="保存与引擎">
@@ -237,12 +221,6 @@ export function SettingsDialog({ onClose, onAppearance, onAbout, embedded }: { o
                   <button className={s.runMode === 'aot' ? 'on' : ''} onClick={() => set('runMode', 'aot')}>编译运行</button>
                 </div>
               </Row>
-              <Hint>
-                <b>解释运行</b>（默认）：字节码 VM 直接跑，像 Python 一样无需编译，改完按 F5 立刻出结果，启动最快；
-                <b>编译运行</b>：用环境里的 <code>colang</code> 编成原生 exe 再跑，首次 10~20 s，之后按内容缓存秒开，
-                适合性能敏感或接近发布版的程序（编的是磁盘文件，改完先保存）。
-                断点单步固定走 F6，与这里选的默认方式无关。
-              </Hint>
             </Section>
 
             <Section id="copper" title="Copper 环境" note="解释器与文档">
@@ -265,30 +243,16 @@ export function SettingsDialog({ onClose, onAppearance, onAbout, embedded }: { o
                   {envBusy ? '安装中…' : '安装 Copper 环境（选 zip）…'}
                 </button>
               </Row>
-              <Hint>
-                Float IDE 和 Copper 是两个独立的东西：<b>先装环境</b>（Copper-Env-x.x.x.zip，
-                里面是 <code>colang x.x.xxx.exe</code> 和文档），<b>再装 IDE</b>。环境装到
-                <code>%APPDATA%\Float\copper</code>，IDE 启动时自己找；环境更新时教程、关于页、编译器一起更新。
-              </Hint>
               <Row label="查找 Copper">
                 <button className="btn" disabled={envBusy} onClick={() => void findCopper()}>
                   {envBusy ? '选择中…' : '查找 Copper…'}
                 </button>
               </Row>
-              <Hint>
-                <b>注意：Copper 的解释器不叫 copper，叫 <code>colang</code>。</b>
-                文件名格式是 <code>colang 1.9.2.exe</code>（<code>colang 大.中.小.exe</code>）；
-                环境里有多份时优先用版本号最新的那一份。选中这个 exe 就会绑上，下次启动照旧生效。
-              </Hint>
               {env?.found && (
                 <Row label="解除绑定">
                   <button className="btn" onClick={() => void unbindCopper()}>恢复自动查找</button>
                 </Row>
               )}
-              <Hint>
-                教程文档与下面的「关于 Copper」都由环境提供（<code>docs/tutorial.json</code>、<code>docs/about-copper.md</code>），
-                环境更新时它们一起更新，IDE 不再自带会过期的副本。
-              </Hint>
             </Section>
 
             <Section id="about" title="关于" note="版本与语言">
@@ -296,17 +260,7 @@ export function SettingsDialog({ onClose, onAppearance, onAbout, embedded }: { o
                 <button className="btn" onClick={() => { onClose(); onAbout?.(); }}>关于 Float IDE…</button>
               </Row>
               <Hint><b>Float IDE</b> · 小方工作室 · 语言：<b>Copper</b>（源文件 .co）</Hint>
-              {aboutDoc
-                ? <div className="set-doc">{aboutDoc}</div>
-                : (
-                  <Hint>
-                    <b>Copper</b>，中文是「铜」——导电又导热，是流动性最好的金属之一，也是这门语言想要的样子：
-                    <b>流动</b>，一次编写，处处能跑。原名 CW Script，从 1.6.0 起正式改名 Copper，旧 .cw 文件全部兼容。
-                    <br />
-                    （这段是 IDE 内置兜底文案；环境里带了 <code>docs/about-copper.md</code> 时会整段换成环境提供的内容。）
-                  </Hint>
-                )}
-              <p className="set-hint set-doc-src">关于页来源：{aboutDoc ? 'Copper 环境（docs/about-copper.md）' : 'IDE 内置兜底'}</p>
+              {aboutDoc && <div className="set-doc">{aboutDoc}</div>}
             </Section>
           </div>
         </div>

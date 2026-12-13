@@ -174,11 +174,11 @@ export function FileTree({ projectDir, activePath, bus, onDirtyTree }: Props) {
   const newFileIn = async (dir: string, isDir: boolean): Promise<void> => {
     const name = await askText(isDir ? '新建文件夹' : '新建文件', {
       placeholder: isDir ? '文件夹名称' : '文件名，如 tools.co',
-      hint: isDir ? '' : '不写后缀会自动补 .co',
+      hint: '',
       validate: (v) => (/[\\/:*?"<>|]/.test(v) ? '名称里不能有 \\ / : * ? " < > |' : null)
     });
     if (!name) return;
-    // 提示里说了「不写后缀会自动补 .co」，就得真的补
+    // 不写后缀自动补 .co
     const finalName = isDir || /\.[A-Za-z0-9]{1,8}$/.test(name) ? name : name + '.co';
     const p = dir + '/' + finalName;
     try {

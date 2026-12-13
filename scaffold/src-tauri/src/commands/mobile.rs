@@ -169,11 +169,13 @@ fn seed_demo(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
 #[tauri::command]
 pub fn mobile_bootstrap(app: tauri::AppHandle) -> Result<Bootstrap, String> {
     let root = projects_root(&app)?;
+    // 手机上没法打断点，路径靠 logcat 看（adb logcat -s FloatIde）
+    eprintln!("[FloatIde] projects_root = {}", root.display());
     seed_demo(&app, &root)?;
     Ok(Bootstrap {
         root: root.to_string_lossy().to_string(),
         projects: scan_all(&root),
-        kernel: format!("Copper {}（float-lang）", env!("CARGO_PKG_VERSION")),
+        kernel: format!("Copper {}", env!("CARGO_PKG_VERSION")),
     })
 }
 
@@ -254,6 +256,27 @@ pub fn mobile_delete_file(app: tauri::AppHandle, path: String) -> Result<(), Str
 }
 
 #[tauri::command]
+pub fn mobile_rename_file(app: tauri::AppHandle, path: String, name: String) -> Result<MFile, String> {
+    let root = projects_root(&app)?;
+    let p = check(&root, &path)?;
+    let dir = p.parent().ok_or("文件路径不对")?.to_path_buf();
+    let mut new_name = safe_name(&name);
+    if !new_name.contains('.') {
+        new_name.push_str(".co");
+    }
+    let to = dir.join(&new_name);
+    if to.exists() && to != p {
+        return Err(format!("{new_name} 已经存在了"));
+    }
+    std::fs::rename(&p, &to).map_err(|e| format!("改名失败：{e}"))?;
+    Ok(MFile {
+        name: new_name,
+        path: to.to_string_lossy().to_string(),
+        size: std::fs::metadata(&to).map(|m| m.len()).unwrap_or(0),
+    })
+}
+
+#[tauri::command]
 pub fn mobile_rename_project(app: tauri::AppHandle, path: String, name: String) -> Result<String, String> {
     let root = projects_root(&app)?;
     let p = check(&root, &path)?;
@@ -280,4 +303,317 @@ pub fn mobile_delete_project(app: tauri::AppHandle, path: String) -> Result<(), 
 #[allow(dead_code)]
 pub fn demo_source() -> &'static str {
     DEMO_DEMON
+}
+
+#[derive(Serialize)]
+pub struct PendingImport {
+    pub name: String,
+    pub code: String,
+}
+
+/// 文件管理器点 .co 打开时，MainActivity 会把内容落到 files/imports/pending.co。
+/// 前端轮询这个命令：有就取走建成工程，没有就返回 null。
+fn crc32(data: &[u8]) -> u32 {
+    let mut c: u32 = 0xFFFF_FFFF;
+    for &b in data {
+        c ^= b as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+/// 把一个工程打成 zip（STORED，不压缩，Android 上不能引 zip crate）
+#[tauri::command]
+pub fn mobile_export_zip(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let root = projects_root(&app)?;
+    let dir = check(&root, &path)?;
+    if !dir.is_dir() {
+        return Err("这不是一个工程目录".into());
+    }
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let rd = std::fs::read_dir(&dir).map_err(|e| format!("读不了工程：{e}"))?;
+    for f in rd.flatten() {
+        let p = f.path();
+        if p.is_file() {
+            let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let data = std::fs::read(&p).map_err(|e| format!("读 {name} 失败：{e}"))?;
+            entries.push((name, data));
+        }
+    }
+    if entries.is_empty() {
+        return Err("工程里没有文件".into());
+    }
+
+    let mut out: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    for (name, data) in &entries {
+        let nb = name.as_bytes();
+        let off = out.len() as u32;
+        let crc = crc32(data);
+        let size = data.len() as u32;
+        let mut lh: Vec<u8> = Vec::new();
+        lh.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        lh.extend_from_slice(&20u16.to_le_bytes());
+        lh.extend_from_slice(&0u16.to_le_bytes());
+        lh.extend_from_slice(&0u16.to_le_bytes());
+        lh.extend_from_slice(&0u16.to_le_bytes()); // time
+        lh.extend_from_slice(&0x21u16.to_le_bytes()); // date 1996-01-01
+        lh.extend_from_slice(&crc.to_le_bytes());
+        lh.extend_from_slice(&size.to_le_bytes());
+        lh.extend_from_slice(&size.to_le_bytes());
+        lh.extend_from_slice(&(nb.len() as u16).to_le_bytes());
+        lh.extend_from_slice(&0u16.to_le_bytes());
+        lh.extend_from_slice(nb);
+        out.extend_from_slice(&lh);
+        out.extend_from_slice(data);
+
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0x21u16.to_le_bytes());
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&(nb.len() as u16).to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&off.to_le_bytes());
+        central.extend_from_slice(nb);
+    }
+    let cd_off = out.len() as u32;
+    let cd_size = central.len() as u32;
+    out.extend_from_slice(&central);
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_off.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+
+    let name = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let ex = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exports");
+    std::fs::create_dir_all(&ex).map_err(|e| format!("建目录失败：{e}"))?;
+    let file = ex.join(format!("{name}-{stamp}.zip"));
+    std::fs::write(&file, &out).map_err(|e| format!("写 zip 失败：{e}"))?;
+    Ok(file.to_string_lossy().to_string())
+}
+
+#[derive(Serialize)]
+pub struct MBackup {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub project: String,
+}
+
+/// exports/ 里能看到的备份包（我们的 STORED zip）
+#[tauri::command]
+pub fn mobile_list_backups(app: tauri::AppHandle) -> Result<Vec<MBackup>, String> {
+    let ex = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exports");
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&ex) {
+        for f in rd.flatten() {
+            let p = f.path();
+            if p.extension().map(|e| e == "zip").unwrap_or(false) {
+                let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                // 示例·FizzBuzz-1797130953.zip → 示例·FizzBuzz
+                let project = name
+                    .trim_end_matches(".zip")
+                    .rsplitn(2, '-')
+                    .last()
+                    .unwrap_or(&name)
+                    .to_string();
+                out.push(MBackup {
+                    name,
+                    path: p.to_string_lossy().to_string(),
+                    size: std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0),
+                    project,
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| b.name.cmp(&a.name));
+    Ok(out)
+}
+
+/// 还原一个备份：解 STORED zip 到 projects/<工程名>-还原N
+#[tauri::command]
+pub fn mobile_restore_backup(app: tauri::AppHandle, path: String) -> Result<MProject, String> {
+    let root = projects_root(&app)?;
+    let ex = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exports");
+    let p = std::path::PathBuf::from(&path);
+    if !p.starts_with(&ex) {
+        return Err("只能还原 exports 里的备份".into());
+    }
+    let data = std::fs::read(&p).map_err(|e| format!("读备份失败：{e}"))?;
+    let stem = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let base = stem.rsplitn(2, '-').last().unwrap_or(&stem).to_string();
+    let mut name = format!("{base}-还原");
+    let mut n = 2;
+    while root.join(&name).exists() {
+        name = format!("{base}-还原{n}");
+        n += 1;
+    }
+    let dir = root.join(&name);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    let mut i = 0usize;
+    let mut files = 0;
+    while i + 30 <= data.len() {
+        let sig = u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+        if sig != 0x0403_4b50 {
+            break;
+        }
+        let size = u32::from_le_bytes([data[i + 18], data[i + 19], data[i + 20], data[i + 21]]) as usize;
+        let name_len = u16::from_le_bytes([data[i + 26], data[i + 27]]) as usize;
+        let extra_len = u16::from_le_bytes([data[i + 28], data[i + 29]]) as usize;
+        let name_start = i + 30;
+        if name_start + name_len > data.len() {
+            break;
+        }
+        let raw = String::from_utf8_lossy(&data[name_start..name_start + name_len]).to_string();
+        let fname = raw.rsplit('/').next().unwrap_or(&raw).trim().to_string();
+        let data_start = name_start + name_len + extra_len;
+        if data_start + size > data.len() {
+            break;
+        }
+        if !fname.is_empty() && fname != ".seeded" && !fname.contains("..") {
+            let _ = std::fs::write(dir.join(&fname), &data[data_start..data_start + size]);
+            files += 1;
+        }
+        i = data_start + size;
+    }
+    if files == 0 {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err("这个 zip 里没有能还原的文件".into());
+    }
+    scan_project(&root, &dir).ok_or_else(|| "还原出来的工程读不出来".to_string())
+}
+
+#[tauri::command]
+pub fn mobile_take_pending_import(app: tauri::AppHandle) -> Result<Option<PendingImport>, String> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("拿不到 App 数据目录：{e}"))?;
+    let dir = base.join("imports");
+    let code_path = dir.join("pending.co");
+    if !code_path.is_file() {
+        return Ok(None);
+    }
+    let code = std::fs::read_to_string(&code_path).map_err(|e| format!("读导入文件失败：{e}"))?;
+    let raw_name = std::fs::read_to_string(dir.join("pending.name")).unwrap_or_default();
+    let _ = std::fs::remove_file(&code_path);
+    let _ = std::fs::remove_file(dir.join("pending.name"));
+
+    let stem = Path::new(raw_name.trim())
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let name = if stem.trim().is_empty() { "导入的工程".to_string() } else { stem };
+    Ok(Some(PendingImport { name, code }))
+}
+
+/// 状态栏配色跟着 App 主题走：深色主题要浅色图标，否则白字压在深底上。
+#[tauri::command]
+pub fn mobile_set_status_bar(dark: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use jni::{objects::JObject, objects::JValue, JavaVM};
+        let ctx = ndk_context::android_context();
+        let vm = unsafe { JavaVM::from_raw(ctx.vm() as *mut jni::sys::JavaVM) }
+            .map_err(|e| format!("拿不到 JavaVM：{e}"))?;
+        let mut env = vm
+            .attach_current_thread()
+            .map_err(|e| format!("attach 失败：{e}"))?;
+        let activity = unsafe { JObject::from_raw(ctx.context() as jni::sys::jobject) };
+        let res = env.call_method(
+            &activity,
+            "setStatusBarDark",
+            "(Z)V",
+            &[JValue::Bool(if dark { 1 } else { 0 })],
+        );
+        let _ = activity.into_raw();
+        res.map(|_| ()).map_err(|e| format!("调 Kotlin 失败：{e}"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = dark;
+        Ok(())
+    }
+}
+
+/// 状态栏高度（物理像素），给网页算顶部安全区用。
+#[tauri::command]
+pub fn mobile_status_bar_height() -> Result<i32, String> {
+    #[cfg(target_os = "android")]
+    {
+        use jni::{objects::JObject, JavaVM};
+        let ctx = ndk_context::android_context();
+        let vm = unsafe { JavaVM::from_raw(ctx.vm() as *mut jni::sys::JavaVM) }
+            .map_err(|e| format!("拿不到 JavaVM：{e}"))?;
+        let mut env = vm
+            .attach_current_thread()
+            .map_err(|e| format!("attach 失败：{e}"))?;
+        let activity = unsafe { JObject::from_raw(ctx.context() as jni::sys::jobject) };
+        let res = env.call_method(&activity, "statusBarHeightPx", "()I", &[]);
+        let _ = activity.into_raw();
+        res.and_then(|v| v.i())
+            .map_err(|e| format!("读状态栏高度失败：{e}"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(0)
+    }
+}
+
+/// 把文件交给系统分享面板（包里导出的 zip / 单个 .co 都能分享）。
+#[tauri::command]
+pub fn mobile_share_file(path: String) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        use jni::{objects::JObject, objects::JValue, JavaVM};
+        let ctx = ndk_context::android_context();
+        let vm = unsafe { JavaVM::from_raw(ctx.vm() as *mut jni::sys::JavaVM) }
+            .map_err(|e| format!("拿不到 JavaVM：{e}"))?;
+        let mut env = vm
+            .attach_current_thread()
+            .map_err(|e| format!("attach 失败：{e}"))?;
+        let cls = env
+            .find_class("com/xiaofangstudio/floatide/MainActivity")
+            .map_err(|e| format!("找类失败：{e}"))?;
+        let inst = env
+            .get_static_field(&cls, "current", "Lcom/xiaofangstudio/floatide/MainActivity;")
+            .and_then(|v| v.l())
+            .map_err(|e| format!("拿 Activity 失败：{e}"))?;
+        let js = env.new_string(path.clone()).map_err(|e| format!("建字符串失败：{e}"))?;
+        let res = env.call_method(
+            &inst,
+            "shareFile",
+            "(Ljava/lang/String;)Z",
+            &[JValue::Object(js.as_ref())],
+        );
+        let _ = inst.into_raw();
+        res.and_then(|v| v.z())
+            .map_err(|e| format!("分享失败：{e}"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = path;
+        Ok(false)
+    }
 }

@@ -33,9 +33,11 @@ pub fn prepare_with(
     overlay: std::collections::HashMap<String, String>,
 ) -> FResult<Prepared> {
     let ex = import::expand_with(file, src, base, overlay)?;
+    // 模块别名 / path"…" / color"…"：都是逐行原地换，行数不变
+    let aliased = crate::tags::expand(&ex.source, &ex.aliases);
     // 「换 … 成 …」是纯文本替换，必须在解析之前做完；
     // 它保证行数不变，所以下面这套行号归属表照样有效。
-    let source = crate::macros::expand(file, &ex.source)?;
+    let source = crate::macros::expand(file, &aliased)?;
     Ok(Prepared {
         source,
         files: ex.files,
@@ -170,6 +172,11 @@ pub fn run_blocking(
     // 新的一轮开始：清掉上一轮可能留下的"停止"标记
     crate::cancel::clear_stop();
     crate::host::set_base(base);
+    if overlay.is_empty() {
+        if let Some(out) = crate::jit::try_run(file, src, base) {
+            return Ok(out);
+        }
+    }
     let chunk = compile_source_with(file, src, base, overlay)?;
     let mut vm = Vm::new(chunk);
     vm.set_inputs(inputs);

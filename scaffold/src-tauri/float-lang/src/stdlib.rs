@@ -68,7 +68,7 @@ pub const NAMESPACES: &[(&str, &[&str])] = &[
             "filesize", "listdir", "makedir", "removedir", "removefile", "renamefile", "cwd",
             "chdir", "getenv", "pathjoin", "runcmd", "basename", "dirname", "extname", "abspath",
             "tempdir", "homedir", "copyfile", "mtime", "setenv", "args", "pid", "exit", "platform",
-            "sleep",
+            "sleep", "readbytes", "writebytes",
         ],
     ),
     (
@@ -119,10 +119,10 @@ pub fn is_namespace(ns: &str) -> bool {
     if NAMESPACES.iter().any(|(n, _)| *n == ns) {
         return true;
     }
-    // 内置的图形库：CMO 做片子，COGAME 做 2D 游戏
+    // 内置的图形库：CMO 做片子，COGAME 做 2D 游戏，COGL 是显式图形底座
     #[cfg(windows)]
     {
-        if ns == "cmo" || ns == "cogame" {
+        if ns == "cmo" || ns == "cogame" || ns == "cogl" || ns == "cogame2" || ns == "cogame3" {
             return true;
         }
     }
@@ -166,6 +166,15 @@ pub fn is_fn(full: &str) -> bool {
         if ns == "cogame" && crate::cogame::FUNCS.contains(&f) {
             return true;
         }
+        if ns == "cogl" && crate::cogl::FUNCS.contains(&f) {
+            return true;
+        }
+        if ns == "cogame2" && crate::cogame2::FUNCS.contains(&f) {
+            return true;
+        }
+        if ns == "cogame3" && crate::cogame3::FUNCS.contains(&f) {
+            return true;
+        }
     }
     false
 }
@@ -189,6 +198,12 @@ pub fn call(name: &str, args: &[Value]) -> Option<R<Value>> {
         ("cmo", f) => crate::cmo::call(f, args),
         #[cfg(windows)]
         ("cogame", f) => crate::cogame::call(f, args),
+        #[cfg(windows)]
+        ("cogl", f) => crate::cogl::call(f, args),
+        #[cfg(windows)]
+        ("cogame2", f) => crate::cogame2::call(f, args),
+        #[cfg(windows)]
+        ("cogame3", f) => crate::cogame3::call(f, args),
         _ => return None,
     };
     Some(r)
@@ -289,6 +304,23 @@ fn os(f: &str, args: &[Value]) -> R<Value> {
     }
 
     match f {
+        "readbytes" => {
+            need(args, 1, "os.readbytes")?;
+            let p = s_of(&args[0]);
+            let raw = std::fs::read(&p).map_err(|e| format!("os.readbytes 读不了「{}」：{}", p, e))?;
+            Ok(Value::bytes_from(raw))
+        }
+        "writebytes" => {
+            need(args, 2, "os.writebytes")?;
+            let p = s_of(&args[0]);
+            let data = match &args[1] {
+                Value::Bytes(b) => b.borrow().clone(),
+                Value::Str(s) => s.as_bytes().to_vec(),
+                o => return Err(format!("os.writebytes 第二个参数要 bytes，得到 {}", o.to_display())),
+            };
+            std::fs::write(&p, &data).map_err(|e| format!("os.writebytes 写不了「{}」：{}", p, e))?;
+            Ok(Value::Int(data.len() as i64))
+        }
         "basename" => {
             need(args, 1, "os.basename")?;
             let p = s_of(&args[0]).replace('\\', "/");
@@ -808,7 +840,7 @@ fn json(f: &str, args: &[Value]) -> R<Value> {
 }
 
 /// 极简 JSON 解析：对象 → 字典，数组 → 列表，数字按有无小数点分 int/float
-fn parse_json(s: &str) -> Result<Value, String> {
+pub fn parse_json(s: &str) -> Result<Value, String> {
     let mut p = JParser { b: s.as_bytes(), i: 0, depth: 0 };
     let v = p.value()?;
     p.ws();

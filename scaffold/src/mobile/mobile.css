@@ -16,9 +16,9 @@
   font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
-  padding-top: env(safe-area-inset-top, 0px);
   overflow: hidden;
 }
+
 
 .m-root * { box-sizing: border-box; }
 /* 用 :where 把重置的优先级压到 0 —— 否则 .m-root button 会盖掉后面所有按钮自己的背景/边框 */
@@ -40,12 +40,12 @@
 /* ── 顶栏 ── */
 .m-head {
   flex: 0 0 auto;
-  height: 54px;
+  height: calc(54px + var(--m-safe-top, env(safe-area-inset-top, 0px)));
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 10px;
-  background: rgba(255, 255, 255, 0.94);
+  padding: var(--m-safe-top, env(safe-area-inset-top, 0px)) 10px 0;
+  background: #ffffff;
   border-bottom: 1px solid #e6ecf5;
   backdrop-filter: blur(10px);
 }
@@ -163,6 +163,8 @@
   font-weight: 600;
 }
 .m-ghost:active { background: #f0f6fd; }
+.m-ghost-quiet { border-color: #e6eef8; color: #5f7691; font-weight: 500; }
+.m-pick-file { width: 100%; margin: 0 0 8px; }
 .m-foot-note { margin-top: 6px; font-size: 11px; color: #a6b4c6; text-align: center; }
 
 /* ── 文件 chips ── */
@@ -188,46 +190,61 @@
   border: 1px solid transparent;
 }
 .m-chip.on { background: #e9f1fc; border-color: #b9d5f5; color: #1567c6; font-weight: 650; }
+.m-chip { display: inline-flex; align-items: center; gap: 6px; -webkit-user-select: none; user-select: none; }
+.m-chip-x { font-size: 15px; line-height: 1; color: #8aa0b8; padding: 0 1px; }
+.m-chip.on .m-chip-x { color: #7aa6d8; }
 .m-chip-new { color: #1567c6; width: 30px; padding: 0; }
+.m-line-more { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px dashed #cfdae7; color: #6b7f95; font-size: 11.5px; padding: 4px 0; cursor: pointer; }
 
-/* ── 代码区 ── */
+/* 长按编辑区的快捷菜单 */
+.m-ctx-mask { position: fixed; inset: 0; z-index: 55; background: rgba(10, 18, 28, 0.18); }
+.m-ctx {
+  position: fixed;
+  z-index: 56;
+  width: 160px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #e2eaf4;
+  box-shadow: 0 12px 32px rgba(12, 24, 38, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.m-ctx button {
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #2c3f55;
+  font-size: 13.5px;
+}
+.m-ctx button:active { background: #eef3fa; }
+.m-root[data-theme="dark"] .m-ctx { background: #16202c; border-color: #22303f; }
+.m-root[data-theme="dark"] .m-ctx button { color: #d3e0ee; }
+.m-root[data-theme="dark"] .m-ctx button:active { background: #1d2a38; }
+
+/* ── 代码区（CodeMirror 6）── */
 .m-code {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   background: #fff;
   overflow: hidden;
+  border-top: 1px solid #f0f4fa;
 }
-.m-gutter {
-  flex: 0 0 auto;
-  width: 42px;
-  padding: 10px 6px 10px 0;
-  overflow: hidden;
-  text-align: right;
-  font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.62;
-  color: #b7c4d4;
-  background: #fafcfe;
-  border-right: 1px solid #f0f4fa;
-  user-select: none;
-}
-.m-ta {
+.m-cm {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   height: 100%;
-  padding: 10px 12px calc(18px + env(safe-area-inset-bottom, 0px));
-  border: 0;
-  outline: 0;
-  resize: none;
-  background: #fff;
-  color: #14202e;
-  font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  tab-size: 4;
-  white-space: pre;
-  overflow: auto;
-  caret-color: #1567c6;
+  overflow: hidden;
 }
+.m-cm .cm-editor { height: 100%; }
+.m-cm .cm-scroller { height: 100%; }
+/* 长按选词时不要被系统的放大镜气泡挡住（WebView 里本来就淡） */
+.m-cm .cm-content { -webkit-user-select: text; user-select: text; }
 
 /* ── 符号条 ── */
 .m-symbols {
@@ -377,9 +394,27 @@
 }
 .m-console-empty { color: #566f8a; font-size: 11.5px; padding-top: 6px; }
 .m-line { color: #d7e4f4; }
+
+/* 浅色模式：控制台不能还是一块黑砖头 */
+.m-root:not([data-theme="dark"]) .m-console { background: #f7fafd; border-top: 1px solid #e3ecf6; }
+.m-root:not([data-theme="dark"]) .m-console-head { color: #3d5875; }
+.m-root:not([data-theme="dark"]) .m-console-meta { color: #7d90a5; }
+.m-root:not([data-theme="dark"]) .m-console-title { color: #33506e; }
+.m-root:not([data-theme="dark"]) .m-console-mini { color: #3f5b78; background: #e8eff8; }
+.m-root:not([data-theme="dark"]) .m-console-mini:disabled { opacity: 0.5; }
+.m-root:not([data-theme="dark"]) .m-line { color: #2b3d51; }
+.m-root:not([data-theme="dark"]) .m-line.sep,
+.m-root:not([data-theme="dark"]) .m-line.dim { color: #8598ac; }
+.m-root:not([data-theme="dark"]) .m-line.err { color: #c0392b; }
+.m-root:not([data-theme="dark"]) .m-line.ask { color: #1567c6; }
+.m-root:not([data-theme="dark"]) .m-line.in { color: #1c8a5a; }
+.m-root:not([data-theme="dark"]) .m-console-empty { color: #8c9eb2; }
+.m-root:not([data-theme="dark"]) .m-line-more { color: #7a8ea3; border-bottom-color: #dbe6f1; }
 .m-line.sep { color: #6f8baa; }
 .m-line.dim { color: #6f8baa; }
 .m-line.err { color: #ff9b8f; }
+.m-line-jump { cursor: pointer; text-decoration: underline dotted rgba(255,155,143,0.55); text-underline-offset: 3px; }
+.m-line-jump:active { background: rgba(255,155,143,0.14); }
 .m-line.ask { color: #8ec5ff; font-weight: 600; }
 .m-line.in { color: #7fd1a3; }
 
@@ -391,6 +426,15 @@
   display: flex;
   align-items: flex-end;
   z-index: 40;
+}
+
+/* 带输入框的面板走居中对话框：安卓软键盘是浮层，底部面板会被整块盖住 */
+.m-sheet-mask.center { align-items: center; padding: 0 14px; }
+.m-sheet-mask.center .m-sheet {
+  border-radius: 16px;
+  max-height: 72%;
+  padding-bottom: 14px;
+  box-shadow: 0 18px 48px rgba(8, 18, 30, 0.28);
 }
 .m-sheet {
   position: relative;
@@ -439,6 +483,7 @@
   color: #1567c6;
   font-weight: 650;
 }
+.m-font-ctl button.on { background: #1567c6; color: #fff; }
 .m-font-ctl b { font-size: 13px; color: #43556a; min-width: 30px; text-align: center; font-weight: 500; }
 .m-sheet-input {
   height: 44px;
@@ -496,3 +541,166 @@
   z-index: 60;
   text-align: center;
 }
+
+/* ── 撤销/重做/查找（符号条左侧的小工具）── */
+.m-sym-tool {
+  flex: 0 0 auto;
+  min-width: 34px;
+  height: 32px;
+  border-radius: 8px;
+  background: #eef4fd;
+  color: #1567c6;
+  font-size: 16px;
+  line-height: 1;
+}
+.m-sym-tool:active { background: #dcebfb; }
+
+/* ── 查找/替换条 ── */
+.m-find {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #f7fafd;
+  border-top: 1px solid #e6ecf5;
+}
+.m-find-input {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid #cfdcea;
+  background: #fff;
+  color: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.m-find-row { display: flex; gap: 6px; }
+.m-find-row button {
+  flex: 1 1 0;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid #d2e3f9;
+  background: #fff;
+  color: #1567c6;
+  font-size: 12.5px;
+}
+.m-find-close { color: #6b7f95 !important; border-color: #e6eef8 !important; }
+
+/* ── ask 的回答历史 ── */
+.m-ask-history { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.m-hist-chip {
+  max-width: 100%;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #f2f7fd;
+  border: 1px solid #e2edfa;
+  color: #5f7691;
+  font-size: 12px;
+  text-align: left;
+  word-break: break-word;
+}
+
+/* ── 深色 ── */
+.m-root[data-theme="dark"] { background: #0e1620; color: #dbe6f2; }
+.m-root[data-theme="dark"] .m-head { background: #141e2a; border-bottom-color: #1f2c3b; }
+.m-root[data-theme="dark"] .m-icon-btn { color: #b6c6d8; }
+.m-root[data-theme="dark"] .m-icon-btn:active { background: #1c2938; }
+.m-root[data-theme="dark"] .m-sub,
+.m-root[data-theme="dark"] .m-foot-note,
+.m-root[data-theme="dark"] .m-empty,
+.m-root[data-theme="dark"] .m-lib-hint,
+.m-root[data-theme="dark"] .m-proj-meta { color: #7e93aa; }
+.m-root[data-theme="dark"] .m-proj { background: #16202c; border-color: #22303f; }
+.m-root[data-theme="dark"] .m-proj-tile { background: #1d2b3b; color: #6cb0ff; }
+.m-root[data-theme="dark"] .m-chev { color: #52657a; }
+.m-root[data-theme="dark"] .m-ghost { background: #16202c; border-color: #22303f; color: #6cb0ff; }
+.m-root[data-theme="dark"] .m-ghost-quiet { color: #8fa3b8; }
+.m-root[data-theme="dark"] .m-code { background: #0f1926; border-top-color: #1b2735; }
+.m-root[data-theme="dark"] .m-cm { background: #0f1926; }
+.m-root[data-theme="dark"] .m-chips { background: #111c29; border-bottom-color: #1b2735; }
+.m-root[data-theme="dark"] .m-chip { background: #16202c; border-color: #22303f; color: #b6c6d8; }
+.m-root[data-theme="dark"] .m-chip.on { background: #1b3552; border-color: #2b5680; color: #6cb0ff; }
+.m-root[data-theme="dark"] .m-symbols { background: #111c29; }
+.m-root[data-theme="dark"] .m-symbols button { background: #16202c; border-color: #22303f; color: #b6c6d8; }
+.m-root[data-theme="dark"] .m-sym-tool { background: #1b2c3f; color: #6cb0ff; }
+.m-root[data-theme="dark"] .m-find { background: #111c29; border-top-color: #1b2735; }
+.m-root[data-theme="dark"] .m-find-input,
+.m-root[data-theme="dark"] .m-find-row button { background: #16202c; border-color: #22303f; color: #dbe6f2; }
+.m-root[data-theme="dark"] .m-find-row button { color: #6cb0ff; }
+.m-root[data-theme="dark"] .m-ask { background: rgba(22, 34, 47, 0.96); border-top-color: #22303f; }
+.m-root[data-theme="dark"] .m-ask-q { color: #8ec5ff; }
+.m-root[data-theme="dark"] .m-ask-chips button { background: #16202c; border-color: #2b4a68; color: #dbe6f2; }
+.m-root[data-theme="dark"] .m-ask-input { background: #101a26; border-color: #2a3a4c; color: #dbe6f2; }
+.m-root[data-theme="dark"] .m-hist-chip { background: #16202c; border-color: #22303f; color: #8fa3b8; }
+.m-root[data-theme="dark"] .m-sheet { background: #101a26; }
+.m-root[data-theme="dark"] .m-sheet-title { color: #8ec5ff; }
+.m-root[data-theme="dark"] .m-sheet-row { border-bottom-color: #1b2735; color: #d3e0ee; }
+.m-root[data-theme="dark"] .m-sheet-row.danger { color: #ff8b80; }
+.m-root[data-theme="dark"] .m-sheet-row .m-dimtxt { color: #7d92a8; }
+.m-root[data-theme="dark"] .m-sheet-row svg { color: #8fb0d0; }
+.m-root[data-theme="dark"] .m-sheet-input,
+.m-root[data-theme="dark"] .m-sheet-code { background: #16202c; border-color: #22303f; color: #dbe6f2; }
+.m-root[data-theme="dark"] .m-font-ctl button { background: #16202c; border-color: #22303f; color: #b6c6d8; }
+.m-root[data-theme="dark"] .m-font-ctl button.on { background: #1b3552; border-color: #2b5680; color: #6cb0ff; }
+
+/* 横屏：控制台矮一点，编辑器多留行 */
+@media (orientation: landscape) and (max-height: 520px) {
+  .m-head { height: calc(46px + var(--m-safe-top, env(safe-area-inset-top, 0px))); }
+  .m-console.open { flex-basis: 34%; }
+  .m-symbols { padding: 4px 8px; }
+  .m-symbols button, .m-sym-tool { height: 28px; }
+}
+
+.m-root.m-boot[data-theme="dark"] { background: #0f1319; }
+
+
+.m-snip-key {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 12.5px;
+  color: #1567c6;
+  background: #eef4fd;
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+.m-root[data-theme="dark"] .m-snip-key { background: #16202c; color: #6cb0ff; }
+
+/* 平板 / 折叠屏：左侧常驻文件栏，编辑区整体右移 */
+.m-side { display: none; }
+@media (min-width: 720px) {
+  .m-side {
+    display: flex; flex-direction: column; gap: 2px;
+    position: fixed; left: 0; bottom: 0; width: 184px;
+    top: calc(54px + var(--m-safe-top, 0px));
+    padding: 10px 8px; overflow-y: auto;
+    background: var(--m-card, #fff);
+    border-right: 1px solid var(--m-line, #e6ebf2);
+    z-index: 5;
+  }
+  .m-root[data-theme="dark"] .m-side { background: #141e2a; border-right-color: #22303f; }
+  .m-side-item {
+    border: 0; background: none; text-align: left; cursor: pointer;
+    padding: 9px 10px; border-radius: 9px;
+    font: inherit; font-size: 13.5px; color: var(--m-fg, #16202b);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .m-side-item.on { background: rgba(59, 130, 246, 0.14); color: #2f7ddb; font-weight: 600; }
+  .m-edit .m-chips, .m-edit .m-code, .m-edit .m-console,
+  .m-edit .m-find, .m-edit .m-ask { margin-left: 184px; }
+  .m-edit .m-sym { margin-left: 184px; }
+}
+
+/* 宽屏：头部永远压在侧栏之上，侧栏从头部下沿开始 */
+@media (min-width: 720px) {
+  .m-edit .m-head { position: relative; z-index: 12; }
+  .m-side { top: 0; bottom: 0; padding-top: calc(62px + var(--m-safe-top, 0px)); z-index: 1; }
+  .m-lib { padding-bottom: 28px; }
+}
+
+.m-root[data-theme="dark"] .m-side-item { color: #d5e2f0; }
+.m-root[data-theme="dark"] .m-side-item.on { color: #7db8f5; background: rgba(59, 130, 246, 0.2); }
+
+.m-side { top: calc(54px + var(--m-safe-top, 0px)); padding-top: 6px; }
+
+.m-side { top: var(--m-head-h, 96px); }

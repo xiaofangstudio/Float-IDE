@@ -172,13 +172,9 @@ export function PluginPanel({ host, onChanged, onClose, embedded }: Props) {
 
       {tab === 'market' && (
         <div className="pp-list">
-          <div className="pp-note">
-            插件仓库读取的是插件目录下的 <code>registry.json</code>。把它当成离线索引：
-            团队内部把插件包放共享盘，写一份 registry 就能互相安装，不需要联网也不需要账号。
-          </div>
           {registry.length === 0 && (
             <div className="pp-empty">
-              还没有 registry.json。点「打开插件目录」，在里面新建 <code>registry.json</code> 即可。
+              还没有 registry.json
               <pre className="pp-code">{`[
   {
     "id": "float.sql-helper",

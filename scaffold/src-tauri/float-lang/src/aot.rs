@@ -5869,6 +5869,7 @@ pub fn method_plain(o: &V, name: &str, args: &[V]) -> Result<V, String> {
         V::Str(s) => str_method(s, name, args),
         V::List(l) => list_method(l, name, args),
         V::Dict(d) => dict_method(d, name, args),
+        V::Bytes(b) => crate::builtins::bytes_method(b, name, args),
         other => Err(format!("{} 没有方法「{}」", other.to_display(), name)),
     }
 }
@@ -5884,6 +5885,7 @@ pub fn hof_iter(src: &V) -> Option<Vec<V>> {
     match src {
         V::List(l) => Some(l.borrow().clone()),
         V::Str(s) => Some(s.chars().map(|c| V::string(c.to_string())).collect()),
+        V::Bytes(b) => Some(b.borrow().iter().map(|x| V::Int(*x as i64)).collect()),
         V::Dict(d) => Some(
             d.borrow()
                 .keys()

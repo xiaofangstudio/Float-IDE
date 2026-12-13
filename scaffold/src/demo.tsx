@@ -294,8 +294,9 @@ if (host) {
     }, 1500);
   }
 
-  // ?learn=1 在欢迎页里直接展开学习中心
-  if (new URLSearchParams(location.search).get('learn') === '1') {
+  // ?learn=1 在欢迎页里直接展开学习中心；?learn=MCP 再翻到标题含该词的章节（截图用）
+  const learnQ = new URLSearchParams(location.search).get('learn');
+  if (learnQ) {
     window.setTimeout(() => {
       const btns = [...document.querySelectorAll('button')] as HTMLButtonElement[];
       const b = btns.find((x) => (x.textContent ?? '').includes('学习'));
@@ -304,6 +305,12 @@ if (host) {
         const cards = [...document.querySelectorAll('.wc-card, .wc-act, .menu-item')] as HTMLElement[];
         const c = cards.find((x) => (x.textContent ?? '').includes('学习'));
         c?.click();
+      }
+      if (learnQ !== '1') {
+        window.setTimeout(() => {
+          const chs = [...document.querySelectorAll('.tut-nav-ch')] as HTMLButtonElement[];
+          chs.find((x) => (x.textContent ?? '').includes(learnQ))?.click();
+        }, 900);
       }
     }, 900);
   }

@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { NumberField } from './NumberField';
 import {
   applyAppearance, DEFAULT_APPEARANCE, imageFileToDataUrl, isLegacyBg,
   loadAppearance, saveAppearance, toBgUrl, type Appearance
 } from './appearance';
 
-/* 外观设置：换背景图、调浓度与模糊。改动即时生效并记住。
- * 选图走 <input type="file"> + FileReader 转 data URL，不再依赖 Tauri 的
- * asset://（那个协议没启用，选完图会一片空白）。 */
+/* 外观设置。 */
 
 export function AppearanceDialog({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const [a, setA] = useState<Appearance>(() => loadAppearance());
@@ -63,32 +62,28 @@ export function AppearanceDialog({ onClose, embedded }: { onClose: () => void; e
               {busy ? '处理中…' : '选择图片…'}
             </button>
             {a.bg && <button className="btn" onClick={() => setA({ ...a, bg: null })}>移除</button>}
-            {a.bg && <span className="dlg-hint" style={{ margin: 0 }}>已设置背景图 · 图片会随设置一起保存</span>}
+            {a.bg && <span className="dlg-hint" style={{ margin: 0 }}>已设置背景图</span>}
           </div>
 
-          <label className="dlg-slider">
+          <div className="dlg-slider">
             <span>图片浓度</span>
-            <input type="range" min={10} max={100} value={Math.round(a.opacity * 100)}
-              onChange={(e) => setA({ ...a, opacity: Number(e.target.value) / 100 })} />
-            <b>{Math.round(a.opacity * 100)}%</b>
-          </label>
+            <NumberField value={Math.round(a.opacity * 100)} min={10} max={100} suffix="%" width={64}
+              onChange={(v) => setA({ ...a, opacity: v / 100 })} />
+          </div>
 
-          <label className="dlg-slider">
+          <div className="dlg-slider">
             <span>模糊</span>
-            <input type="range" min={0} max={24} value={a.blur}
-              onChange={(e) => setA({ ...a, blur: Number(e.target.value) })} />
-            <b>{a.blur}px</b>
-          </label>
+            <NumberField value={a.blur} min={0} max={24} suffix="px" width={64}
+              onChange={(v) => setA({ ...a, blur: v })} />
+          </div>
 
-          <label className="dlg-slider">
+          <div className="dlg-slider">
             <span>压暗</span>
-            <input type="range" min={0} max={90} value={Math.round(a.dim * 100)}
-              onChange={(e) => setA({ ...a, dim: Number(e.target.value) / 100 })} />
-            <b>{Math.round(a.dim * 100)}%</b>
-          </label>
+            <NumberField value={Math.round(a.dim * 100)} min={0} max={90} suffix="%" width={64}
+              onChange={(v) => setA({ ...a, dim: v / 100 })} />
+          </div>
 
-          <p className="dlg-hint">背景会铺在整个 IDE 后面，面板保持半透明，字仍然清楚。图片会自动压到 1920 长边再存，不占多少空间。</p>
-          {legacy && <p className="dlg-hint">检测到旧版保存的是图片路径，那种路径在桌面版里加载不到，已经清掉了——重新选一次图片就好。</p>}
+          {legacy && <p className="dlg-hint">旧版图片路径已失效，请重选</p>}
           {err && <div className="dlg-err">{err}</div>}
         </div>
 

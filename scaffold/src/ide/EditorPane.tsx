@@ -858,7 +858,7 @@ export function EditorPane({ projectDir, bus, onSaved, onDirtyChange, breakpoint
   const newFile = useCallback(async (): Promise<void> => {
     const name = await askText('新建文件', {
       placeholder: '文件名，如 tools.co',
-      hint: '不写后缀会自动补 .co',
+      hint: '',
       validate: (v) => (/[\\/:*?"<>|]/.test(v) ? '名称里不能有 \\ / : * ? " < > |' : null)
     });
     if (!name) return;
@@ -1077,7 +1077,7 @@ export function EditorPane({ projectDir, bus, onSaved, onDirtyChange, breakpoint
           style={{ display: diffSpec || activeDoc ? 'none' : 'block', height: '100%', flex: 1, minWidth: 0 }}
         />
         <div className="editor-host" ref={diffHostRef} style={{ display: diffSpec ? 'block' : 'none', height: '100%', flex: 1, minWidth: 0 }} />
-        {diffSpec && <div className="diff-hint">对比视图（只读）：左侧基线，右侧当前内容。</div>}
+        {diffSpec && <div className="diff-hint">对比视图</div>}
         {/* Markdown 分屏预览：编辑左、渲染右，跟着敲键实时刷新 */}
         {showMd && (
           <MdPreview model={modelsRef.current.get(activeTab ?? '') ?? null} onClose={() => setMdOff(true)} />

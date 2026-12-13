@@ -32,6 +32,9 @@ function CodeBlock({ sample, onRun, onOpenInEditor }: {
   const [busy, setBusy] = useState(false);
   const [inline, setInline] = useState<string | null>(null);
   const lines = sample.code.split('\n');
+  const lang = sample.lang ?? 'copper';
+  const LANG_LABEL = { copper: 'Copper', json: 'JSON', js: 'JavaScript' } as const;
+  const canRun = !!onRun && !sample.ask && !sample.snippet && lang === 'copper';
 
   const run = async (): Promise<void> => {
     if (!onRun || busy) return;
@@ -55,13 +58,13 @@ function CodeBlock({ sample, onRun, onOpenInEditor }: {
     <div className="tut-code-wrap">
       <div className="tut-code">
         <div className="tut-code-head">
-          <span className="tut-code-lang">Copper</span>
+          <span className="tut-code-lang">{LANG_LABEL[lang]}</span>
           <span className="tool-grow" />
           <button className="tut-cbtn" onClick={copy}>{copied ? '已复制' : '复制'}</button>
-          {onOpenInEditor && (
+          {onOpenInEditor && lang === 'copper' && (
             <button className="tut-cbtn" onClick={() => onOpenInEditor(sample.code, '示例.co')}>在编辑器中打开</button>
           )}
-          {onRun && !sample.ask && (
+          {canRun && (
             <button className="tut-cbtn primary" onClick={() => void run()} disabled={busy}>
               {busy ? '运行中…' : '运行'}
             </button>
@@ -112,9 +115,17 @@ export function TutorialPage({ onOpenInEditor, onRun, onOpenPluginsDoc }: Props)
         const text = await api.copperEnvReadAsset('docs/tutorial.json');
         const j = JSON.parse(text) as { chapters?: Chapter[]; stats?: typeof TUTORIAL_STATS };
         if (alive && Array.isArray(j.chapters) && j.chapters.length) {
-          setChapters(j.chapters);
-          if (j.stats) setStats(j.stats);
-          setActiveCh(j.chapters[0].id);
+          /* 旧环境里的 tutorial.json 没有后来补的章节（IDE 使用卷等）：
+           * 以环境那份为主，缺的用 IDE 内置副本补齐，不要求用户先升级环境。 */
+          const have = new Set(j.chapters.map((c) => c.id));
+          const merged = j.chapters.concat(CHAPTERS.filter((c) => !have.has(c.id)));
+          setChapters(merged);
+          setStats({
+            chapters: merged.length,
+            sections: merged.reduce((n, c) => n + c.sections.length, 0),
+            samples: merged.reduce((n, c) => n + c.sections.reduce((m, s) => m + (s.codes?.length ?? 0), 0), 0)
+          });
+          setActiveCh(merged[0].id);
           setFromEnv(true);
           return;
         }
@@ -137,20 +148,6 @@ export function TutorialPage({ onOpenInEditor, onRun, onOpenPluginsDoc }: Props)
     } catch { return new Set<string>(); }
   });
 
-  const chapter = useMemo(
-    () => chapters.find((c) => c.id === activeCh) ?? chapters[0],
-    [activeCh, chapters]
-  );
-
-  const markDone = useCallback((id: string): void => {
-    setDone((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      try { window.localStorage.setItem('float.tutorial.done', JSON.stringify([...next])); } catch { /* 忽略 */ }
-      return next;
-    });
-  }, []);
-
   const filtered = useMemo(() => {
     const k = q.trim().toLowerCase();
     if (!k) return chapters;
@@ -166,6 +163,26 @@ export function TutorialPage({ onOpenInEditor, onRun, onOpenPluginsDoc }: Props)
       }))
       .filter((c) => c.sections.length > 0 || c.title.toLowerCase().includes(k));
   }, [q, chapters]);
+
+  /* 搜索时正文跟着搜索结果走：只看命中的那几节，而不是左边筛掉了、右边还停在原章 */
+  const chapter = useMemo(
+    () => filtered.find((c) => c.id === activeCh) ?? filtered[0] ?? chapters[0],
+    [filtered, activeCh, chapters]
+  );
+
+  useEffect(() => {
+    if (!filtered.length) return;
+    if (!filtered.some((c) => c.id === activeCh)) setActiveCh(filtered[0].id);
+  }, [filtered, activeCh]);
+
+  const markDone = useCallback((id: string): void => {
+    setDone((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      try { window.localStorage.setItem('float.tutorial.done', JSON.stringify([...next])); } catch { /* 忽略 */ }
+      return next;
+    });
+  }, []);
 
   if (!chapter) {
     return (
@@ -195,7 +212,7 @@ export function TutorialPage({ onOpenInEditor, onRun, onOpenPluginsDoc }: Props)
       {/* 左：目录 */}
       <aside className="tut-nav">
         <div className="tut-nav-head">
-          <div className="tut-nav-title">Copper 教程</div>
+          <div className="tut-nav-title">学习中心</div>
           <div className="tut-nav-sub">
             {stats.chapters} 章 · {stats.sections} 节 · {stats.samples} 个示例
             <span className={`tut-src ${fromEnv ? 'env' : ''}`} title={fromEnv ? '来自 Copper 环境 docs/tutorial.json' : '环境未提供，用的是 IDE 内置副本'}>

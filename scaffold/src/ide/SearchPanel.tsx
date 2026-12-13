@@ -153,7 +153,7 @@ export function SearchPanel({ index, bus, focusSeq, onClose }: Props) {
           ? <>找到 <b>{done?.hits ?? 0}</b> 处，分布在 <b>{done?.files ?? 0}</b> 个文件 · {elapsed}ms{truncated && ' · 结果过多已截断'}</>
           : input ? '搜索中…' : <>已在索引里收录 <b>{index.size}</b> 个文件</>}
         <span className="tool-grow" />
-        <span className="sp-tip">点击结果跳转到对应行 · Ctrl+Shift+F 回到这里</span>
+        <span className="sp-tip" />
       </div>
 
       <div className="sp-results">

@@ -236,6 +236,10 @@ pub enum Value {
     /// "独占时就地追加"的快路径（引用计数为 1 时 `Rc::get_mut` 拿到 `&mut String`）。
     /// 这是 CPython 处理字符串拼接的同一招，5 万次拼接从 O(n²) 降到 O(n)。
     Str(Rc<String>),
+    /// 字节缓冲。`bytes(n)` 创建，一格一个字节（0~255）。
+    /// 体素区块、二进制存档这类"要紧凑存一堆小整数"的场景用它，
+    /// 比 list 省四分之三内存，也方便整块读写文件。
+    Bytes(Rc<RefCell<Vec<u8>>>),
     List(ListRef),
     Dict(DictRef),
     /// 指针（手动分配的格子）
@@ -269,6 +273,16 @@ impl Value {
 
     pub fn dict() -> Value {
         Value::Dict(Rc::new(RefCell::new(Dict::new())))
+    }
+
+    /// 申请 n 个字节，初值 0
+    pub fn bytes(n: usize) -> Value {
+        Value::Bytes(Rc::new(RefCell::new(vec![0u8; n])))
+    }
+
+    /// 从一段真实字节包成值（读文件后直接用）
+    pub fn bytes_from(v: Vec<u8>) -> Value {
+        Value::Bytes(Rc::new(RefCell::new(v)))
     }
 
     /// 申请 n 个格子，初值都是 null
@@ -315,6 +329,7 @@ impl Value {
             Value::Float(_) => "float",
             Value::Bool(_) => "bool",
             Value::Str(_) => "str",
+            Value::Bytes(_) => "bytes",
             Value::List(_) => "list",
             // 带 __cls 的字典就是类的实例（class 降级方案的约定）
             Value::Dict(d) => if d.borrow().get("__cls").is_some() { "class" } else { "dict" },
@@ -331,6 +346,7 @@ impl Value {
             Value::Big(b) => !b.is_zero(),
             Value::Float(f) => *f != 0.0 && !f.is_nan(),
             Value::Str(s) => !s.is_empty(),
+            Value::Bytes(b) => !b.borrow().is_empty(),
             Value::List(l) => !l.borrow().is_empty(),
             Value::Dict(d) => !d.borrow().is_empty(),
             Value::Ptr(p) => !p.borrow().freed,
@@ -383,6 +399,7 @@ impl Value {
             Value::Big(b) => b.to_string(),
             Value::Float(f) => fmt_float(*f),
             Value::Str(s) => s.to_string(),
+            Value::Bytes(b) => format!("bytes({})", b.borrow().len()),
             Value::Func(f) => format!("<函数 {}>", f.name),
             Value::Closure(c) => format!("<函数 {}>", c.func.name),
             Value::Native(n) => format!("<native {}>", n),

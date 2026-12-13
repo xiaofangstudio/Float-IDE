@@ -7,6 +7,8 @@
  */
 
 import { EXT_CHAPTERS } from './tutorial-ext';
+import { GFX_CHAPTERS } from './tutorial-gfx';
+import { IDE_CHAPTERS } from './tutorial-ide';
 
 export type CodeSample = {
   /** 一段可运行（或可独立阅读）的代码 */
@@ -17,6 +19,10 @@ export type CodeSample = {
   note?: string;
   /** 需要用户先填输入才有输出 */
   ask?: boolean;
+  /** 依赖上下文的片段：不给「运行」按钮（缺 import 或依赖前面定义的变量） */
+  snippet?: boolean;
+  /** 代码语言；默认 copper。json / js 只展示，不提供「运行」 */
+  lang?: 'copper' | 'json' | 'js';
 };
 
 export type Section = {
@@ -1113,6 +1119,14 @@ print(ui.bar(1, 4, 8))`,
 /* 内置扩展库（CMO / COGAME / 库总览）单独放一个文件：
  * 内容与环境 docs/tutorial.json 同源，环境读不到时用这份兜底。 */
 for (const c of EXT_CHAPTERS) CHAPTERS.push(c);
+
+/* 桌面端使用教程（界面 / 工程 / 编辑器 / 运行调试 / Git / 终端 / AOT / 插件 / MCP / 设置）：
+ * 源是 copper_env/docs/tutorial-ide.json，由 scripts/gen-tutorial-ide.mjs 生成。 */
+for (const c of IDE_CHAPTERS) CHAPTERS.push(c);
+
+/* 图形三卷（COGL / COGAME2 / COGAME3）：
+ * 源是 copper_env/docs/tutorial-cogl.json、tutorial-cogame2.json、tutorial-cogame3.json。 */
+for (const c of GFX_CHAPTERS) CHAPTERS.push(c);
 
 /** 章节 + 小节总数，用于页面顶部展示 */
 export const TUTORIAL_STATS = {

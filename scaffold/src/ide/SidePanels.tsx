@@ -139,10 +139,7 @@ export function SidePanels({ source, file, onReveal, vars, running, width, tabRe
           <>
             <ProblemHeader items={problems ?? []} />
             {(problems?.length ?? 0) === 0 && (
-              <div className="muted" style={{ lineHeight: 1.7 }}>
-                没有发现问题。语法错误、没定义的变量、运行时报错都会出现在这里，
-                点一条就跳到出错的那一行。
-              </div>
+              <div className="muted">没有发现问题</div>
             )}
             {problems?.map((p, i) => {
               const srcTag = p.from === 'run' ? '运行' : p.code?.startsWith('undefined') ? '语义' : '语法';
@@ -181,11 +178,7 @@ export function SidePanels({ source, file, onReveal, vars, running, width, tabRe
               )}
             </div>
             {(reports?.length ?? 0) === 0 && (
-              <div className="muted" style={{ lineHeight: 1.7 }}>
-                脚本里写 <code className="inline">报告 值1, 值2</code> 就会出现在这里（写法跟 print 一样）。
-                <br />
-                只写一个 <code className="inline">报告</code> 不带内容，会报告当前所有变量。
-              </div>
+              <div className="muted">还没有报告</div>
             )}
             {reports?.map((r, i) => (
               <div className="report-item" key={i} onClick={() => r.line > 0 && onReveal(r.line)} title={r.line > 0 ? `跳到第 ${r.line} 行` : ''}>
@@ -197,7 +190,7 @@ export function SidePanels({ source, file, onReveal, vars, running, width, tabRe
         ) : (
           <>
             {!running && vars.length === 0 && (
-              <div className="muted">运行或调试时，变量会实时出现在这里。</div>
+              <div className="muted">还没有变量</div>
             )}
             {vars.length === 0 && running && <div className="muted">还没有变量。</div>}
             {vars.length > 0 && (

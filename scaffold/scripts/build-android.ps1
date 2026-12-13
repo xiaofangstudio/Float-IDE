@@ -13,7 +13,7 @@
 
 param(
   [ValidateSet('release', 'debug')] [string]$Mode = 'release',
-  [ValidateSet('arm64', 'x86_64')] [string]$Arch = 'arm64'
+  [ValidateSet('arm64', 'x86_64', 'armv7')] [string]$Arch = 'arm64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,9 +32,9 @@ $env:ANDROID_SDK_ROOT = $sdk
 $env:NDK_HOME = $ndk
 $env:PATH = (Join-Path $jdk 'bin') + ';' + $env:PATH
 
-$triple = if ($Arch -eq 'arm64') { 'aarch64-linux-android' } else { 'x86_64-linux-android' }
-$abiDir = if ($Arch -eq 'arm64') { 'arm64-v8a' } else { 'x86_64' }
-$gradleArch = if ($Arch -eq 'arm64') { 'Arm64' } else { 'X86_64' }
+$triple = switch ($Arch) { 'arm64' { 'aarch64-linux-android' } 'armv7' { 'armv7-linux-androideabi' } default { 'x86_64-linux-android' } }
+$abiDir = switch ($Arch) { 'arm64' { 'arm64-v8a' } 'armv7' { 'armeabi-v7a' } default { 'x86_64' } }
+$gradleArch = switch ($Arch) { 'arm64' { 'Arm64' } 'armv7' { 'Arm' } default { 'X86_64' } }
 $clang = Join-Path $tc ($triple.Replace('-linux-android', '') + '-linux-android24-clang.cmd')
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = Join-Path $tc 'aarch64-linux-android24-clang.cmd'
 $env:CC_aarch64_linux_android = Join-Path $tc 'aarch64-linux-android24-clang.cmd'
@@ -42,6 +42,9 @@ $env:AR_aarch64_linux_android = Join-Path $tc 'llvm-ar.exe'
 $env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = Join-Path $tc 'x86_64-linux-android24-clang.cmd'
 $env:CC_x86_64_linux_android = Join-Path $tc 'x86_64-linux-android24-clang.cmd'
 $env:AR_x86_64_linux_android = Join-Path $tc 'llvm-ar.exe'
+$env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER = Join-Path $tc 'armv7a-linux-androideabi24-clang.cmd'
+$env:CC_armv7_linux_androideabi = Join-Path $tc 'armv7a-linux-androideabi24-clang.cmd'
+$env:AR_armv7_linux_androideabi = Join-Path $tc 'llvm-ar.exe'
 
 Write-Host "== 1/4 前端 ==" -ForegroundColor Cyan
 Push-Location $root
@@ -92,7 +95,8 @@ $modeCap = (Get-Culture).TextInfo.ToTitleCase($Mode)
   "-x" "rustBuildX86$modeCap" "-x" "rustBuildX86_64$modeCap" --console=plain
 Pop-Location
 
-$outApk = Join-Path $android "app\build\outputs\apk\$Arch\$Mode\app-$Arch-$Mode.apk"
+$outArch = if ($Arch -eq 'armv7') { 'arm' } else { $Arch }
+$outApk = Join-Path $android "app\build\outputs\apk\$outArch\$Mode\app-$outArch-$Mode.apk"
 if (Test-Path $outApk) {
   $releaseDir = Join-Path $root '..\release'
   New-Item -ItemType Directory -Force $releaseDir | Out-Null

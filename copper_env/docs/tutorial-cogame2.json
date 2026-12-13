@@ -1,0 +1,360 @@
+{
+  "chapters": [
+    {
+      "id": "g2-start",
+      "title": "COGAME2：第一屏",
+      "icon": "🕹",
+      "summary": "三行代码出现一块画布，begin/end 之间随便画",
+      "sections": [
+        {
+          "id": "g2-start-hello",
+          "title": "最小可跑的一屏",
+          "lead": "s.begin(宽, 高) 定画布，中间画东西，s.end() 呈现。",
+          "paras": [
+            "import cogame2 as s 之后，整个 2D 层就一个命名空间。坐标单位是像素，原点在左上角，Y 往下长——写 2D 最省心的那种约定。",
+            "s.begin(800, 450) 会顺手把画布设成这个尺寸（还没开窗口就开一个），并重置成「全屏正交、没有相机偏移」的状态。要相机就再调 s.camera。",
+            "s.clear(color\"0b0f14\") 清屏。剩下所有绘制都夹在 begin 和 end 之间，end 一次性提交、跑光栅、推窗口。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame2 as s\n\ns.begin(800, 450)\ns.clear(color\"0b0f14\")\ns.rect(300, 180, 200, 90, color\"d94f3d\")\ns.end()",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "s.end() 返回 false 表示窗口被关掉了。循环写法是 while s.running() { … }，running 会读这个状态。"
+            }
+          ]
+        },
+        {
+          "id": "g2-start-loop",
+          "title": "游戏循环该长什么样",
+          "paras": [
+            "标准骨架：while 里 begin → clear → 更新 → 画 → end。更新放前面，画用更新后的状态，别反过来。",
+            "s.dt 没有直接给，用 time 命名空间算两次循环的差；简单的固定步长游戏也可以直接按帧算。",
+            "窗口消息在 end 里处理，所以只要循环一直在跑，窗口就不会假死。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame2 as s\nimport time\n\nx = 0\nlast = time.millis()\nwhile s.running() {\n    now = time.millis()\n    dt = (now - last) / 1000\n    last = now\n    x = x + 200 * dt\n    if x > 800 {\n        x = 0\n    }\n    s.begin(800, 450)\n    s.clear(color\"0b0f14\")\n    s.rect(x, 200, 40, 40, color\"7bd389\")\n    s.end()\n}",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "g2-start-camera",
+          "title": "滚动世界：相机",
+          "paras": [
+            "s.camera(cx, cy) 让世界坐标 (cx, cy) 落在屏幕正中。角色在地图上跑、镜头跟着走，就是每帧 s.camera(player_x, player_y)。",
+            "第三个参数是缩放：s.camera(x, y, 2) 是放大两倍，0.5 是拉远。缩放围绕屏幕中心。",
+            "相机只影响之后画的图元，已经画完的不会跟着动——这就是为什么每帧都要重新画一遍。"
+          ],
+          "codes": [
+            {
+              "code": "s.begin(800, 450)\ns.clear(color\"101820\")\ns.camera(px, py, 1.5)\ns.rect(px - 16, py - 16, 32, 32, color\"ffffff\")\ns.end()",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g2-shapes",
+      "title": "画什么：矩形、圆、线、字",
+      "icon": "🔷",
+      "summary": "五个图元覆盖 90% 的 2D 界面；文字自带缓存",
+      "sections": [
+        {
+          "id": "g2-shapes-rect",
+          "title": "矩形是万物的起点",
+          "paras": [
+            "s.rect(x, y, w, h, color) 画实心矩形。UI 面板、血条、按钮底、像素风角色都能用它拼出来。",
+            "s.rect 的坐标是左上角，和屏幕坐标一致。要居中就把 x 减半宽、y 减半高。",
+            "带描边的面板：先用深色画大一圈的矩形，再画里面的浅色——比写描边函数省事。"
+          ],
+          "codes": [
+            {
+              "code": "s.rect(40, 40, 240, 120, color\"1f2a36\")\ns.rect(42, 42, 236, 116, color\"25313f\")",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g2-shapes-circle",
+          "title": "圆和环",
+          "paras": [
+            "s.circle(x, y, r, color) 是实心圆，第四个参数之后还能给段数（默认 24）。段数越高越圆，也越贵；半径小的时候 12 段就够。",
+            "s.ring(x, y, r, thick, color, seg) 是圆环，用来画准心、光环、选中圈。thick 是环宽。",
+            "圆实际上是一堆三角形拼的，所以它和矩形一样走批处理，不会因为「形状复杂」变慢。"
+          ],
+          "codes": [
+            {
+              "code": "s.circle(400, 225, 80, color\"f2c14e\")\ns.ring(400, 225, 100, 3, color\"ffffff66\")",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g2-shapes-line",
+          "title": "线：粗细分得清",
+          "paras": [
+            "s.line(x1, y1, x2, y2, color, thick) 画一条有宽度的线，端点不收口（是矩形条），做连接线、准星、网格线都行。",
+            "线宽小于 1 会被抗锯齿抹成半透明，想让像素风干脆就固定 1，并且关掉纹理的双线性（走 s.rect 拼更可控）。",
+            "大量线段（比如画网格）用 s.line 逐条画也不慢——它们进同一个批。"
+          ],
+          "codes": [
+            {
+              "code": "for i in range(10) {\n    s.line(0, i * 40, 800, i * 40, color\"22303c\", 1)\n}",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g2-shapes-text",
+          "title": "文字：第一次慢，之后是贴图",
+          "lead": "同一句话同一个字号只栅格化一次，之后就是画一张图。",
+          "paras": [
+            "s.text(\"文字\", x, y, size, color) 把字画到 (x, y)，size 是字号。第一次遇到这句话会用系统字体渲染成纹理并缓存，后面直接复用。",
+            "文字纹理是白字带 alpha，颜色靠 tint 上色，所以同一句话换颜色不会重新栅格化。",
+            "s.text_width(s, size) 估宽度（按字数×字号），用来居中或排版。"
+          ],
+          "codes": [
+            {
+              "code": "s.text(\"分数：1200\", 24, 20, 20, color\"ffffff\")\nw = s.text_width(\"COGAME2\", 28)\ns.text(\"COGAME2\", (800 - w) / 2, 200, 28, color\"7bd389\")",
+              "lang": "copper",
+              "snippet": true
+            }
+          ],
+          "tips": [
+            {
+              "kind": "warn",
+              "text": "每帧变化的文字（分数、计时）会不停新建纹理。数字类 HUD 要么按位数分段画，要么接受这点开销（几十个字符串还是很快的）。"
+            }
+          ]
+        },
+        {
+          "id": "g2-shapes-layout",
+          "title": "排版：居中、折行、描边",
+          "lead": "文字要对齐、要折行，框要描边——这三件事每天都用，所以都给了一行。",
+          "paras": [
+            "s.text 的第六个参数是锚点：省略或 \"left\" 时 x 是左边，\"center\" 时 x 是中线，\"right\" 时 x 是右边。不用自己拿 text_width 去减，减错一次就偏一格。",
+            "s.text_box(s, x, y, 宽, 字号, 颜色) 按宽度自动折行，汉字按满宽断、半角按 0.55 倍估，返回实际行数。手机竖屏、小窗口、对话框里的长句都靠它。",
+            "s.rect_line 画描边矩形，线往里长，不占额外空间；s.triangle 三个点一个填充三角形，做箭头、血条尖角、指标牌都够。",
+            "text_width 现在走真实字形测量（GDI 量的），不是「字数 × 字号」的估算，中英混排也不会差一截。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame2 as s\n\ns.begin(480, 320)\ns.clear(color\"101820\")\ns.rect_line(20, 20, 200, 90, 3, color\"3aa0ff\")\ns.text(\"左对齐\", 32, 40, 16, color\"ffffff\")\ns.text(\"居中\", 240, 70, 16, color\"ffd166\", \"center\")\ns.text(\"右对齐\", 300, 100, 16, color\"ffffff\", \"right\")\nn = s.text_box(\"这一句足够长，窄框里必须折成好几行，不然就溢出到画面外面去了。\", 20, 140, 180, 14, color\"c8d3e0\")\ns.triangle(380, 150, 420, 150, 400, 190, color\"ff6b6b\")\ns.end()",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "text_box 的折行是估算宽度，遇到特别挤的等宽字体，行尾可能会多一个字；要绝对精确就自己按 text_width 断。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g2-sprite",
+      "title": "精灵与批处理",
+      "icon": "🖼",
+      "summary": "一个 sprite 调用 = 一个四边形；5000 个精灵 = 一次 draw",
+      "sections": [
+        {
+          "id": "g2-sprite-basic",
+          "title": "s.sprite(纹理, x, y, w, h)",
+          "paras": [
+            "纹理用 cogl.texture(path\"res/hero.png\") 加载（COGAME2 和 COGL 共用同一套纹理句柄）。s.sprite 不给宽高就用图片原始尺寸。示例里用 texture_solid 生成一块纯色纹理，省掉外部图片；换成 texture(path\"…\") 就是真图。",
+            "s.sprite_tint 多一个颜色参数，用来做受伤闪红、幽灵半透明、选中高亮。s.sprite_rot 多一个角度，绕自身中心旋转，单位是度。",
+            "所有精灵按纹理自动分组：同一张图的所有 sprite 会攒进同一个网格，end 时一次画完。所以精灵数量对 draw 数几乎没影响。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame2 as s\nimport cogl as g\n\nhero = g.texture_solid(color\"f2c14e\")\ns.begin(800, 450)\ns.clear(color\"0b0f14\")\ns.sprite(hero, 100, 100, 64, 64)\ns.sprite_rot(hero, 300, 100, 64, 64, 30)\ns.sprite_tint(hero, 500, 100, 64, 64, color\"ff666680\")\ns.end()",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "g2-sprite-batch",
+          "title": "几千个精灵为什么还快",
+          "lead": "批处理：纹理相同就合并，一帧最后只出几次 draw。",
+          "paras": [
+            "2000 个矩形在一帧里，s.stats() 会告诉你只有 1~2 次 draw。因为顶点都塞进了同一张动态网格，索引每帧重建，但 draw 只有一条。",
+            "代价是每帧要重写顶点（2000 个矩形 = 8000 个顶点，几十微秒），换来的是命令数从 2000 降到 1。这笔账在软光栅上非常划算。",
+            "纹理切换是批处理的分界线：图集（atlas）能把几十种精灵塞进一张图，就只为省这个切换。"
+          ],
+          "codes": [
+            {
+              "code": "for i in range(3000) {\n    s.rect((i % 60) * 13, (i / 60) * 9, 11, 7, color\"1f6f8b\")\n}\nst = s.stats()\nprint(str(st[\"draws\"]) + \" draws\")",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g2-sprite-atlas",
+          "title": "图集：一张图切很多帧",
+          "paras": [
+            "COGAME2 的 sprite 只能整张图铺一个四边形。要切图集，用 COGL 的 mesh + uv 自己录：一个四边形四个角，uv 取 [列/列数, 行/行数] 到 [(列+1)/列数, (行+1)/行数]。",
+            "更省事的做法是把每帧切成单独的小图，sprite 直接用——小图多几张纹理，但代码干净。图集的好处是切换少，坏处是切帧要自己算 uv。",
+            "做序列帧动画就是每 0.1 秒换一个帧号，画的时候用对应的 uv 或纹理。",
+            "角色要朝左朝右，别做两套图：s.sprite_flip(纹理, x, y, w, h) 把 uv 对调就是镜像，第六个参数传 false 只翻上下。"
+          ],
+          "codes": [
+            {
+              "code": "m = g.mesh()\ng.uv(m, 0.25, 0)\ng.pos(m, 0, 0, 0)\na = g.emit(m)\ng.uv(m, 0.5, 0)\ng.pos(m, 64, 0, 0)\nb = g.emit(m)\ng.uv(m, 0.5, 1)\ng.pos(m, 64, 64, 0)\nc = g.emit(m)\ng.uv(m, 0.25, 1)\ng.pos(m, 0, 64, 0)\nd = g.emit(m)\ng.tri(m, a, b, c)\ng.tri(m, a, c, d)",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g2-input",
+      "title": "输入、碰撞、音效",
+      "icon": "⌨",
+      "summary": "键鼠三种读法、四种碰撞判定、WAV 直接播",
+      "sections": [
+        {
+          "id": "g2-input-keys",
+          "title": "按住 / 刚按下 / 鼠标",
+          "lead": "down 是状态，pressed 是这一帧的边沿——两者别混。",
+          "paras": [
+            "s.down(\"a\") 一直按住都是 true，适合移动；s.pressed(\"space\") 只在按下的那一帧 true，适合跳跃、开火。键名用小写，方向键写 \"left\" \"right\" \"up\" \"down\"。",
+            "s.mouse() 返回 [x, y]，s.mouse_down() 是左键按住，s.click() 是这一帧刚点下。",
+            "窗口失去焦点时按键状态会清零，不会出现「切出去回来角色一直在走」。"
+          ],
+          "codes": [
+            {
+              "code": "if s.down(\"a\") {\n    px = px - 200 * dt\n}\nif s.down(\"d\") {\n    px = px + 200 * dt\n}\nif s.pressed(\"space\") {\n    vy = -420\n}",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g2-input-collide",
+          "title": "四种碰撞，够用一辈子",
+          "paras": [
+            "s.aabb(x1,y1,w1,h1, x2,y2,w2,h2)：两个轴对齐矩形是否相交。平台、墙、子弹全用它。",
+            "s.circle_hit(x1,y1,r1, x2,y2,r2)：两个圆是否相交，算距离平方，不用开根号，快。",
+            "s.point_in(px,py, rx,ry,rw,rh)：点在不在矩形里，UI 点击判定用。",
+            "要更准就自己写：AABB 只判定粗筛，精确到像素再用遮罩。不要一上来就做像素级碰撞。"
+          ],
+          "codes": [
+            {
+              "code": "if s.aabb(px - 16, py - 16, 32, 32, bx, by, 64, 64) {\n    on_ground = true\n}",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g2-input-sound",
+          "title": "音效：一行一个",
+          "paras": [
+            "s.sound(path\"res/jump.wav\") 异步播一次，不挡流程；再调一次会打断上一次（同一个声道）。s.music 循环播背景乐，s.stop_sound() 停。",
+            "只认 WAV。MP3/OGG 要先转（ffmpeg 一行命令），因为解码器没塞进运行时——为了一个格式背几十 KB 依赖不划算。",
+            "音效触发点放在「事件发生的那一行」，不要放在渲染分支里，否则掉帧时会被重复触发。"
+          ],
+          "codes": [
+            {
+              "code": "if s.pressed(\"space\") {\n    s.sound(path\"res/jump.wav\")\n}",
+              "lang": "copper",
+              "snippet": true
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "同时响很多音效（爆炸、连击）需要混音，现在的实现是单声道，后加的音会顶掉前一个。真要做多声道就等 audio 模块升级。"
+            }
+          ]
+        },
+        {
+          "id": "g2-input-particle",
+          "title": "粒子：一行发射，一行更新",
+          "paras": [
+            "sys = s.particles() 建一个系统；s.p_emit(sys, x, y, 数量, 速度, 寿命, 颜色, 大小) 在 (x,y) 炸开一团；s.p_update(sys, dt, 重力) 每帧推进并画出来。",
+            "粒子是纯数据（位置、速度、剩余寿命），存成列表，不用建对象。几百个粒子对帧率没有影响。",
+            "淡出是按剩余寿命算 alpha，所以不用自己写透明度曲线。"
+          ],
+          "codes": [
+            {
+              "code": "dust = s.particles()\nif s.pressed(\"space\") {\n    s.p_emit(dust, px, py + 16, 24, 120, 0.6, color\"c9d6e3\")\n}\nalive = s.p_update(dust, dt, 600)",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g2-ui",
+      "title": "即时 UI",
+      "icon": "🪟",
+      "summary": "血条、按钮、HUD、暂停层，全部是矩形加文字",
+      "sections": [
+        {
+          "id": "g2-ui-hud",
+          "title": "HUD 用屏幕坐标，不用相机",
+          "paras": [
+            "HUD 要固定在屏幕上：画完世界之后，调 s.camera(0, 0, 1)（或者重新 s.begin 但不带相机）再画。",
+            "血条就是两层矩形：底槽 + 按比例填充。比例 = 当前血 / 最大血，宽度乘上去就行。",
+            "所有 HUD 数字先 str() 再拼，别直接传数字给 s.text。"
+          ],
+          "codes": [
+            {
+              "code": "s.rect(20, 20, 204, 18, color\"00000088\")\ns.rect(22, 22, 200 * hp / max_hp, 14, color\"e04f5f\")\ns.text(str(hp) + \" / \" + str(max_hp), 24, 44, 14, color\"ffffff\")",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g2-ui-button",
+          "title": "按钮：三行判定",
+          "paras": [
+            "按钮 = 一个矩形 + 文字 + 鼠标判定。悬停换色、点下触发，就是两个 if。",
+            "判定用 s.point_in(mx, my, bx, by, bw, bh)，鼠标坐标从 s.mouse() 拿。",
+            "要支持键盘就维护一个 selected 索引，上下键改它，回车触发——比做焦点系统简单得多。"
+          ],
+          "codes": [
+            {
+              "code": "mp = s.mouse()\nhover = s.point_in(mp[0], mp[1], 300, 300, 200, 48)\nc = color\"2b3a4a\"\nif hover {\n    c = color\"3d5a76\"\n}\ns.rect(300, 300, 200, 48, c)\ns.text(\"开始游戏\", 356, 312, 20, color\"ffffff\")\nif hover and s.click() {\n    state = \"playing\"\n}",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g2-ui-pause",
+          "title": "暂停层：一层半透明就够",
+          "paras": [
+            "暂停就是在世界画完之后，盖一整屏半透明黑，再画菜单。不需要额外的图层系统。",
+            "半透明黑是 color\"000000aa\"（alpha 在前）。COGAME2 的管道开了混合，直接叠上去就对。",
+            "暂停时记得把 dt 归零，否则恢复的瞬间会跳一大步。"
+          ],
+          "codes": [
+            {
+              "code": "if paused {\n    s.rect(0, 0, 800, 450, color\"000000aa\")\n    s.text(\"已暂停\", 350, 200, 32, color\"ffffff\")\n    s.text(\"按 Esc 继续\", 340, 250, 16, color\"9fb3c8\")\n}",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

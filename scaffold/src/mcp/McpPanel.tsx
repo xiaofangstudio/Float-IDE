@@ -164,12 +164,7 @@ export function McpPanel({ projectDir, onClose, embedded }: Props) {
         <div className="mcp-sect-title">AI 前台演示</div>
         <div className="mcp-stage-row">
           <div className="mcp-stage-text">
-            <b>把 AI 的改动演给你看</b>
-            <span>
-              外部 AI 通过 MCP 写文件时，界面会画一只鼠标飞过去点一下，被改的行闪绿、
-              删掉的行闪红，右下角滚实时清单。AI 一停下来，卡片马上收掉，
-              这一轮的「+N / −M」落到控制台一行。只影响画面，不影响 AI 真正写入的速度。
-            </span>
+            <b>AI 前台演示</b>
           </div>
           <button
             className={`sw ${stageOn ? 'on' : ''}`}
@@ -183,7 +178,7 @@ export function McpPanel({ projectDir, onClose, embedded }: Props) {
         </div>
         <div className="mcp-stage-actions">
           <button className="pp-btn" onClick={demoOnce}>演示一次</button>
-          <span className="mcp-hint">不改任何文件，只走一遍动画</span>
+          <span className="mcp-hint"></span>
         </div>
       </div>
 
@@ -213,7 +208,7 @@ export function McpPanel({ projectDir, onClose, embedded }: Props) {
       <div className="mcp-sect grow">
         <div className="mcp-sect-title">请求日志</div>
         <div className="mcp-log" ref={logRef}>
-          {log.length === 0 && <div className="mcp-empty">启动后这里会显示外部客户端发来的每一次调用</div>}
+          {log.length === 0 && <div className="mcp-empty" />}
           {log.map((l, i) => <div key={i} className="mcp-log-line">{l}</div>)}
         </div>
       </div>

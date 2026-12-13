@@ -1,0 +1,333 @@
+{
+  "chapters": [
+    {
+      "id": "g3-camera",
+      "title": "COGAME3：把它转起来",
+      "icon": "🎥",
+      "summary": "相机三种写法、透视与正交、光照、阴影、雾、体素与模型，一帧的坐标要对",
+      "sections": [
+        {
+          "id": "g3-camera-orbit",
+          "title": "三分钟转起来",
+          "lead": "d3.orbit 绕着一个点转，写完就能看到东西。",
+          "paras": [
+            "import cogame3 as d3。d3.begin(960, 540) 定画布，d3.orbit(0, 0, 0, 12, yaw, 25) 把相机放在离原点 12 个单位、俯角 25 度的位置，绕着看原点。yaw 每帧加一点就是自转展示。",
+            "COGAME3 的世界是右手系、Y 朝上，单位是「1 米」。地面在 y=0，物体往上长。",
+            "d3.draw(网格, x, y, z) 把网格摆到那个位置。位置之后还能跟旋转和缩放，位置参数是必填的，别只写两个。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\nimport cogl as g\n\ncube = d3.cube(1)\nyaw = 0\nwhile d3.running() {\n    yaw = yaw + 1\nd3.begin(960, 540)\n    d3.clear(color\"8fb8d8\")\n    d3.orbit(0, 0.5, 0, 8, yaw, 22)\n    d3.draw(cube, 0, 0.5, 0)\n    d3.end()\n}",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "orbit 的 pitch 会被夹在 -89~89 度，防止相机翻到正上/正下导致画面打转。"
+            }
+          ]
+        },
+        {
+          "id": "g3-camera-look",
+          "title": "d3.camera：眼睛、目标、视角",
+          "paras": [
+            "d3.camera(ex, ey, ez, ax, ay, az, fov, near, far)：相机在眼睛，看目标点。后三个可省，默认 60 度、0.1、1000。",
+            "第一人称就是每帧 camera(px, py+1.6, pz, px+sin(yaw), py+1.6, pz+cos(yaw))。角色高度 1.6 米是个人眼高。",
+            "near 别小于 0.05，深度精度会崩；far 按视野给，室外 500 够了，别默认 100000。"
+          ],
+          "codes": [
+            {
+              "code": "d3.camera(px, py + 1.6, pz, px + math.sin(yaw), py + 1.6, pz + math.cos(yaw), 70, 0.1, 400)",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g3-camera-proj",
+          "title": "投影：想画界面就换正交",
+          "paras": [
+            "d3 默认透视。要在 3D 上面盖一层 2D HUD，直接用 COGAME2 画，它有自己的正交投影，互不干扰。",
+            "d3.fov(deg) 只改视角，不动相机位置。做狙击镜、加速冲刺的视觉拉伸就调它。",
+            "d3.look(...) 和 d3.camera 等价但只给眼睛和方向，用在相机跟随方向向量的场合。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\nd3.fov(35)",
+              "lang": "copper"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g3-mesh",
+      "title": "现成形状",
+      "icon": "🔺",
+      "summary": "方块、平面、球、柱、手搓网格、调试图网格",
+      "sections": [
+        {
+          "id": "g3-mesh-prims",
+          "title": "五个原语覆盖大部分场景",
+          "lead": "cube 带六面独立法线，sphere 是 UV 球，cylinder 有盖子。",
+          "paras": [
+            "d3.cube(尺寸) 每个面独立法线和 UV，不会被光照糊成一片。d3.plane(宽, 深, 分段) 做地面，分段给 1 就是两块三角形。",
+            "d3.sphere(半径, 经段, 纬段) 默认 24×16，够用且不贵；做几百个球再把段数降下来。",
+            "d3.cylinder(半径, 高, 段数) 带上下盖，做柱子、树干、管道。d3.grid(格数) 是调试图网格，检查相机朝向用。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\nground = d3.plane(40, 40, 1)\nball = d3.sphere(1, 24, 16)\npillar = d3.cylinder(0.3, 3, 16)\nbox = d3.cube(1)",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "g3-mesh-build",
+          "title": "手搓网格：一个三角形开始",
+          "paras": [
+            "d3.mesh() 拿空网格，然后和 COGL 一样用状态机：d3.pos / d3.uv / d3.rgba / d3.normal / d3.emit / d3.tri。d3 把这些直接转给 COGL，句柄通用。",
+            "自己造的网格必须给法线，否则 lit 管道下是全黑。平面法线是 (0,1,0)，竖直面是 (±1,0,0) 或 (0,0,±1)。",
+            "顶点色在 3D 里同样有效，做低多边形风格时用它代替贴图。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\nm = d3.mesh()\nd3.normal(m, 0, 1, 0)\nd3.rgba(m, 1, 1, 1, 1)\nd3.uv(m, 0, 0)\nd3.pos(m, -1, 0, -1)\na = d3.emit(m)\nd3.uv(m, 1, 0)\nd3.pos(m, 1, 0, -1)\nb = d3.emit(m)\nd3.uv(m, 1, 1)\nd3.pos(m, 1, 0, 1)\nc = d3.emit(m)\nd3.tri(m, a, b, c)",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "g3-mesh-voxel",
+          "title": "体素：只生成看得见的面",
+          "lead": "给一串 (x,y,z,1)，返回一张剔掉内部面的网格。",
+          "paras": [
+            "d3.voxels(列表) 收一个扁平数组：每四个数是一个方块（x、y、z、1）。它会查邻居，只给露在外面的面生成四边形，一个 16³ 的实心区块只剩 6×16×16 = 1536 个面。",
+            "一个区块一张网格，改一个方块就重建那一块。别整张地图重建，那是几百毫秒的卡顿。",
+            "方块之间的面剔除是体素游戏性能的全部秘密；不做这一步，4096 个方块就是 4096×12 个三角形。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\ncells = []\nfor x in range(16) {\n    for z in range(16) {\n        cells.push(x)\n        cells.push(0)\n        cells.push(z)\n        cells.push(1)\n    }\n}\nchunk = d3.voxels(cells)\nd3.draw(chunk, 0, 0, 0)",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "g3-mesh-text",
+          "title": "三维文字：永远正对相机",
+          "lead": "d3.text 画一块贴了字的板，板会自动转向相机，不用自己算角度。",
+          "paras": [
+            "d3.text(\"伤害 128\", x, y, z) 在世界坐标里放一行字，第五个参数是世界单位的高度（默认 16），第六个是颜色。",
+            "它拿视图矩阵的旋转部分转置做朝向，所以相机怎么转，字都正面朝你；同一段文字同一字号只栅格化一次，飘伤害数字一直刷也不掉帧。",
+            "文字走的是无光照贴图管道：灯光再暗也不会把字压成灰色。要它跟着场景变暗，就自己用 d3.mesh 贴同一张字纹理、走带光照的管道。",
+            "贴图染色这次也修了：draw_tint 的 tint 以前对带贴图的网格不生效，现在乘进采样结果，3D 文字、染色模型都能按颜色画。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\nd3.open(320, 240, \"text3\")\nd3.begin(320, 240)\nd3.camera(0, 0, 8, 0, 0, 0)\nd3.clear(color\"000000\")\nd3.text(\"伤害 128\", 0, 0, 0, 2, color\"ff4040\")\nd3.end()",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "文字板按字号比例定宽高，一行太长会被截断——长句拆成几行分别 d3.text。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g3-light",
+      "title": "光照、阴影、雾",
+      "icon": "💡",
+      "summary": "一盏平行光够用；阴影是往地面压一次",
+      "sections": [
+        {
+          "id": "g3-light-dir",
+          "title": "d3.light：方向 + 环境光",
+          "paras": [
+            "d3.light(dx, dy, dz, ambient)：前三个是光从哪个方向照过来（会被归一化），第四个是环境光强度，默认 0.35。",
+            "环境光决定背光面有多黑。0 就是纯黑，0.5 偏卡通。写实一点给 0.2~0.3，卡通给 0.5。",
+            "现在是一盏平行光（太阳）。没有点光源和聚光灯——需要的话在 COGL 层自己算，或者等后续版本。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\nd3.light(-0.4, -1, -0.3, 0.35)",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "g3-light-shadow",
+          "title": "阴影：把网格压到 y=0",
+          "lead": "d3.shadow(true) 之后，每个物体都会在地面上多画一层半透明黑。",
+          "paras": [
+            "实现是平面投影：按光的方向把顶点压到 y=0 的平面上，用半透明黑、关深度写再画一遍。便宜、只适用于平地，但效果足够。",
+            "顺序很关键：阴影要先画地面、再画物体。d3 在 queue 里统一处理，你只管开开关。",
+            "物体离地越高影子越大，因为投影距离变长——这符合真实直觉，不用调参。"
+          ],
+          "codes": [
+            {
+              "code": "d3.shadow(true)\nd3.draw(ground, 0, 0, 0)\nd3.draw(ball, 0, 1.2, 0)",
+              "lang": "copper",
+              "snippet": true
+            }
+          ],
+          "tips": [
+            {
+              "kind": "warn",
+              "text": "半透明阴影和半透明物体叠在一起会脏。给阴影单独调低 alpha（现在是 0x60），别和玻璃放一起。"
+            }
+          ]
+        },
+        {
+          "id": "g3-light-pipe",
+          "title": "管道：什么时候关光照",
+          "paras": [
+            "d3.draw 默认走光照管线；d3.draw_tex 自动换成「贴图 + 光照」；d3.draw_tint 是纯色乘一个色调，仍然受光照影响。",
+            "要完全不受光的平涂（天空、星星、UI 里的面片），拿一个自定义管道：d3.pipe(\"flat\")，然后用 COGL 的 g.draw 画。",
+            "g.draw 需要一个完整矩阵，把 d3.cam() 乘上模型矩阵就是它。d3.cam() 返回当前「投影 × 视图」，每帧算好一次，重复用不花时间。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\nimport cogame3 as d3\n\nsky = d3.pipe(\"flat\")\nstars = d3.plane(400, 400, 1)\ng.draw(sky, stars, g.mul(d3.cam(), g.trans(0, 60, 0)), 0)",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "d3.cam() 返回当前 投影×视图 的矩阵句柄，给需要自己 g.draw 的场合用。"
+            }
+          ]
+        },
+        {
+          "id": "g3-light-fog",
+          "title": "雾：远处混进天空色",
+          "lead": "d3.fog(近, 远) 之后，越远的东西越接近清屏色。",
+          "paras": [
+            "雾色不用单独设，它就是你 clear 的颜色。换天空就换雾，天然一致，不会出现「天是蓝的、雾是灰的」这种断层。",
+            "近处不动，到 far 完全变成天空色，中间线性过渡。山谷、街道尽头、大场景的远景都靠它压住「远处的硬边」。",
+            "只在透视下有实际意义：正交投影每个像素深度一样，雾是均匀的。关掉用 g.fog_off()。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\nd3.clear(color\"8fb8d8\")\nd3.fog(20, 90)",
+              "lang": "copper"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g3-world",
+      "title": "世界：区块、实例、烘焙",
+      "icon": "🌍",
+      "summary": "静态合并、动态分开、几千个物体怎么摆",
+      "sections": [
+        {
+          "id": "g3-world-bake",
+          "title": "bake：几千棵树压成一次 draw",
+          "lead": "同一张网格、不同位置，烘成一张大网格，只画一次。",
+          "paras": [
+            "d3.bake(源网格, 变换列表)：列表每 10 个数是一组（x y z rx ry rz sx sy sz 缩放？——实际是 x y z rx ry rz 0 0 0 scale）。给几百个位置，返回合并后的网格。",
+            "树、石头、路灯这类不会动的东西全都可以烘。烘完的网格没有逐实例信息，所以要单独动的东西不能烘。",
+            "烘焙是一次性成本：加载场景时做一次，之后每帧只画一条 draw。"
+          ],
+          "codes": [
+            {
+              "code": "tree = d3.obj(path\"res/tree.obj\")\nspots = []\nfor i in range(200) {\n    spots.push(i * 3.0 - 300)\n    spots.push(0)\n    spots.push((i % 20) * 3.0 - 30)\n    spots.push(0)\n    spots.push(i * 37)\n    spots.push(0)\n    spots.push(0)\n    spots.push(0)\n    spots.push(0)\n    spots.push(1)\n}\nforest = d3.bake(tree, spots)\nd3.draw(forest, 0, 0, 0)",
+              "lang": "copper",
+              "snippet": true
+            }
+          ],
+          "tips": [
+            {
+              "kind": "warn",
+              "text": "bake 的变换是每 10 个数一组，少给一个数整组会错位——列表长度一定是 10 的倍数。"
+            }
+          ]
+        },
+        {
+          "id": "g3-world-chunk",
+          "title": "区块：地图切成 16×16",
+          "paras": [
+            "大地图切成 16×16 的区块，每个区块一张网格，只重建玩家改动过的那块。视野外的区块还可以整块不画。",
+            "区块尺寸是权衡：太小 → draw 多、重建便宜；太大 → 重建卡顿。16 是经验值，32 也能用，别上 128。",
+            "区块边界的面剔除要跨块查邻居，否则墙面上会出现一条缝。做法是把区块坐标取模后查全局方块表。"
+          ],
+          "codes": [
+            {
+              "code": "if dirty {\n    chunk_mesh[cx][cz] = d3.voxels(cells)\n    dirty = false\n}",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "g3-world-load",
+          "title": "模型：OBJ 和 glTF",
+          "paras": [
+            "d3.obj(path\"模型.obj\") 读顶点/UV/法线/面，顶点去重。忽略材质和光滑组——贴图要自己绑。",
+            "d3.gltf(path\"模型.gltf\") 支持 .gltf + 外部 .bin、也支持内嵌 base64 的 data URI。取第一个 mesh 的第一个 primitive。",
+            "两者都返回网格句柄，之后当普通网格画。要贴图就 draw_tex，UV 已经在模型里了。",
+            "d3.gltf 现在按场景图走：每个节点上的平移、旋转（四元数）、缩放都算进顶点，一个 mesh 里的多个 primitive 也全合并。Blender 导出的模型不会再躺倒或者只出现一个材质块。"
+          ],
+          "codes": [
+            {
+              "code": "ship = d3.gltf(path\"res/ship.gltf\")\nhull = g.texture(path\"res/hull.png\")\nd3.draw_tex(ship, hull, 0, 0, 0, 1)",
+              "lang": "copper",
+              "snippet": true
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "glTF 只取第一个 primitive 是当前实现的边界。多材质模型要么拆成多个 glTF，要么直接用 COGL 自己解析。"
+            }
+          ]
+        },
+        {
+          "id": "g3-world-cull",
+          "title": "看都不看的块，就别提交",
+          "lead": "整块出了画面，连顶点变换都可以不做——这一层是自动的，不用写。",
+          "paras": [
+            "顶点数超过 512 的网格，第一次 draw 时会算一次包围球并记住；之后每帧只判断这个球在不在画面里，不在就直接跳过，不产生 draw，也不做变换。",
+            "体素区块、加载进来的模型、烘焙好的实例组都吃这个红利：地图切成 16×16 的块以后，身后和远处的块直接不提交，draw 数常驻在几十。",
+            "判断留了 5% 余量，宁可多画一块也不会凭空少一块。用 d3.mesh 加 d3.pos 逐点改的网格，改一次就作废重算，不会拿旧球判断。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\nd3.open(320, 240, \"cull\")\nd3.begin(320, 240)\nd3.camera(0, 2, 6, 0, 0, 0)\nd3.clear(color\"203040\")\nnear = d3.sphere(1, 40)\nfar = d3.sphere(1, 40)\nd3.draw(near, 0, 0, 0, 0, 0, 0, 1)\nd3.draw(far, 9999, 0, 0, 0, 0, 0, 1)\nd3.end()\nprint(\"draws\", d3.stats()[\"draws\"])",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "推导出的 draws 是 1：远处那个球根本没进命令缓冲。"
+            }
+          ]
+        },
+        {
+          "id": "g3-world-perf",
+          "title": "3D 的预算花在哪",
+          "paras": [
+            "3D 的像素成本比 2D 高得多：一个近处的大三角形可能盖满半屏。所以「少画被挡住的东西」比「少画几个物体」重要得多。",
+            "d3.stats() 的 tris 是裁剪后的三角形数。室外场景几千到几万都正常；超过十万就要开始合并或做视锥剔除。",
+            "视锥剔除现在由 COGL 在顶点阶段做（整片在屏幕外就丢），但顶点还是要变换。真正省的是「整块不提交」——远处区块直接不 draw。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\nst = d3.stats()\nprint(str(st[\"draws\"]) + \" draws / \" + str(st[\"tris\"]) + \" tris / \" + str(st[\"ms\"]) + \" ms\")",
+              "lang": "copper"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

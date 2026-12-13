@@ -30,6 +30,13 @@
     "test:everything": "npm run test:lang && npm run test:index && npm run test:stress && npm run test:rust && npm run test:parity"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "@replit/codemirror-indentation-markers": "^6.5.3",
     "@tauri-apps/api": "^2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
@@ -46,9 +53,3 @@
     "vite": "^5.4.10"
   }
 }
-
-
-
-
-
-

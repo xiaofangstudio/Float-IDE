@@ -49,9 +49,9 @@ pub fn builtin_static(name: &str) -> Option<&'static str> {
 }
 
 /// 正式名字表。**全英文**——语言是给程序员用的，不搞易语言那套中文关键字。
-pub const BUILTIN_NAMES: [&str; 105] = [
+pub const BUILTIN_NAMES: [&str; 106] = [
     "dictallkey", "dictallval", "sorted",
-    "alloc", "free",
+    "alloc", "free", "bytes",
     "len", "str", "int", "float", "bool", "type", "abs", "floor", "ceil", "round", "sqrt", "pow",
     "mod", "min", "max", "idiv", "random", "rand", "range", "sin", "cos", "tan", "sqrt2", "log", "exp", "join",
     "upper", "lower", "trim", "split", "substr", "strlen", "contain", "indexof", "char", "charcode", "charfrom", "listin",
@@ -118,6 +118,7 @@ pub fn call_builtin(name: &str, args: &[Value]) -> R<Value> {
                 }
                 Value::List(l) => l.borrow().len() as i64,
                 Value::Dict(d) => d.borrow().len() as i64,
+                Value::Bytes(b) => b.borrow().len() as i64,
                 Value::Ptr(p) => {
                     let m = p.borrow();
                     match &m.target {
@@ -135,6 +136,17 @@ pub fn call_builtin(name: &str, args: &[Value]) -> R<Value> {
                 return Err(format!("alloc 要一个不小于 0 的格子数，实际是 {}", n));
             }
             Ok(Value::alloc(n as usize))
+        }
+        "bytes" => {
+            need(args, 1, "bytes")?;
+            match &args[0] {
+                Value::Int(n) => {
+                    if *n < 0 { return Err(format!("bytes 的长度不能是负数：{}", n)); }
+                    Ok(Value::bytes(*n as usize))
+                }
+                Value::Str(s) => Ok(Value::bytes_from(s.as_bytes().to_vec())),
+                other => Err(format!("bytes 收长度或字符串，得到 {}", other.to_display())),
+            }
         }
         "free" => {
             need(args, 1, "free")?;
@@ -938,6 +950,7 @@ pub fn call_method(recv: &Value, name: &str, args: &[Value]) -> R<Value> {
         Value::Str(s) => str_method(s, name, args),
         Value::List(l) => list_method(l, name, args),
         Value::Dict(d) => dict_method(d, name, args),
+        Value::Bytes(b) => bytes_method(b, name, args),
         Value::Ptr(p) => match name {
             "len" => {
                 let m = p.borrow();
@@ -1226,6 +1239,172 @@ pub fn dict_method(d: &crate::value::DictRef, name: &str, args: &[Value]) -> R<V
         }
         "len" => Ok(Value::Int(d.borrow().len() as i64)),
         other => Err(format!("字典没有方法「{}」", other)),
+    }
+}
+
+/** 二进制读写。偏移从 0 数，越界直接报清楚是哪一段读飞了。 */
+pub fn bytes_method(b: &Rc<std::cell::RefCell<Vec<u8>>>, name: &str, args: &[Value]) -> R<Value> {
+    fn need_off(v: &Value, name: &str) -> R<usize> {
+        let n = int_of(v, name)?;
+        if n < 0 { return Err(format!("{} 的偏移不能是负数：{}", name, n)); }
+        Ok(n as usize)
+    }
+    fn pick<'a>(raw: &'a [u8], off: usize, n: usize, name: &str) -> R<&'a [u8]> {
+        if off + n > raw.len() {
+            return Err(format!("{} 越界：从 {} 读 {} 字节，这条路只有 {} 字节", name, off, n, raw.len()));
+        }
+        Ok(&raw[off..off + n])
+    }
+    match name {
+        "len" => Ok(Value::Int(b.borrow().len() as i64)),
+        "clear" => { b.borrow_mut().clear(); Ok(Value::Null) }
+        "fill" => {
+            need(args, 1, "fill")?;
+            let v = int_of(&args[0], "fill")?;
+            if !(0..=255).contains(&v) { return Err(format!("fill 只收 0~255，得到 {}", v)); }
+            b.borrow_mut().fill(v as u8);
+            Ok(Value::Null)
+        }
+        "resize" => {
+            need(args, 1, "resize")?;
+            let n = int_of(&args[0], "resize")?;
+            if n < 0 { return Err(format!("resize 的长度不能是负数：{}", n)); }
+            b.borrow_mut().resize(n as usize, 0);
+            Ok(Value::Null)
+        }
+        "push" => {
+            need(args, 1, "push")?;
+            let v = int_of(&args[0], "push")?;
+            if !(0..=255).contains(&v) { return Err(format!("push 只收 0~255，得到 {}", v)); }
+            b.borrow_mut().push(v as u8);
+            Ok(Value::Null)
+        }
+        "to_str" => Ok(Value::string(String::from_utf8_lossy(&b.borrow()).to_string())),
+        "read8" => {
+            need(args, 1, "read8")?;
+            let off = need_off(&args[0], "read8")?;
+            let raw = b.borrow();
+            Ok(Value::Int(pick(&raw, off, 1, "read8")?[0] as i64))
+        }
+        "read16" | "read16le" => {
+            need(args, 1, name)?;
+            let off = need_off(&args[0], name)?;
+            let raw = b.borrow();
+            let s = pick(&raw, off, 2, name)?;
+            Ok(Value::Int(if name.ends_with("le") {
+                u16::from_le_bytes([s[0], s[1]]) as i64
+            } else {
+                u16::from_be_bytes([s[0], s[1]]) as i64
+            }))
+        }
+        "read32" | "read32le" => {
+            need(args, 1, name)?;
+            let off = need_off(&args[0], name)?;
+            let raw = b.borrow();
+            let s = pick(&raw, off, 4, name)?;
+            Ok(Value::Int(if name.ends_with("le") {
+                u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as i64
+            } else {
+                u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as i64
+            }))
+        }
+        "read64" | "read64le" => {
+            need(args, 1, name)?;
+            let off = need_off(&args[0], name)?;
+            let raw = b.borrow();
+            let s = pick(&raw, off, 8, name)?;
+            let v = if name.ends_with("le") {
+                i64::from_le_bytes(s.try_into().unwrap())
+            } else {
+                i64::from_be_bytes(s.try_into().unwrap())
+            };
+            Ok(Value::Int(v))
+        }
+        "readf32" | "readf32le" => {
+            need(args, 1, name)?;
+            let off = need_off(&args[0], name)?;
+            let raw = b.borrow();
+            let s = pick(&raw, off, 4, name)?;
+            let v = if name.ends_with("le") {
+                f32::from_le_bytes([s[0], s[1], s[2], s[3]])
+            } else {
+                f32::from_be_bytes([s[0], s[1], s[2], s[3]])
+            };
+            Ok(Value::Float(v as f64))
+        }
+        "readf64" | "readf64le" => {
+            need(args, 1, name)?;
+            let off = need_off(&args[0], name)?;
+            let raw = b.borrow();
+            let s = pick(&raw, off, 8, name)?;
+            let v = if name.ends_with("le") {
+                f64::from_le_bytes(s.try_into().unwrap())
+            } else {
+                f64::from_be_bytes(s.try_into().unwrap())
+            };
+            Ok(Value::Float(v))
+        }
+        "write8" => {
+            need(args, 2, "write8")?;
+            let off = need_off(&args[0], "write8")?;
+            let v = int_of(&args[1], "write8")?;
+            if !(0..=255).contains(&v) { return Err(format!("write8 只收 0~255，得到 {}", v)); }
+            let mut raw = b.borrow_mut();
+            if off >= raw.len() { return Err(format!("write8 越界：偏移 {}，长度 {}", off, raw.len())); }
+            raw[off] = v as u8;
+            Ok(Value::Null)
+        }
+        "write16" | "write16le" => {
+            need(args, 2, name)?;
+            let off = need_off(&args[0], name)?;
+            let v = int_of(&args[1], name)? as u16;
+            let s = if name.ends_with("le") { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut raw = b.borrow_mut();
+            if off + 2 > raw.len() { return Err(format!("{} 越界：偏移 {}，长度 {}", name, off, raw.len())); }
+            raw[off..off + 2].copy_from_slice(&s);
+            Ok(Value::Null)
+        }
+        "write32" | "write32le" => {
+            need(args, 2, name)?;
+            let off = need_off(&args[0], name)?;
+            let v = int_of(&args[1], name)? as u32;
+            let s = if name.ends_with("le") { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut raw = b.borrow_mut();
+            if off + 4 > raw.len() { return Err(format!("{} 越界：偏移 {}，长度 {}", name, off, raw.len())); }
+            raw[off..off + 4].copy_from_slice(&s);
+            Ok(Value::Null)
+        }
+        "write64" | "write64le" => {
+            need(args, 2, name)?;
+            let off = need_off(&args[0], name)?;
+            let v = int_of(&args[1], name)?;
+            let s = if name.ends_with("le") { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut raw = b.borrow_mut();
+            if off + 8 > raw.len() { return Err(format!("{} 越界：偏移 {}，长度 {}", name, off, raw.len())); }
+            raw[off..off + 8].copy_from_slice(&s);
+            Ok(Value::Null)
+        }
+        "writef32" | "writef32le" => {
+            need(args, 2, name)?;
+            let off = need_off(&args[0], name)?;
+            let v = match &args[1] { Value::Float(f) => *f as f32, Value::Int(i) => *i as f32, o => return Err(format!("{} 要数字，得到 {}", name, o.to_display())) };
+            let s = if name.ends_with("le") { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut raw = b.borrow_mut();
+            if off + 4 > raw.len() { return Err(format!("{} 越界：偏移 {}，长度 {}", name, off, raw.len())); }
+            raw[off..off + 4].copy_from_slice(&s);
+            Ok(Value::Null)
+        }
+        "writef64" | "writef64le" => {
+            need(args, 2, name)?;
+            let off = need_off(&args[0], name)?;
+            let v = match &args[1] { Value::Float(f) => *f, Value::Int(i) => *i as f64, o => return Err(format!("{} 要数字，得到 {}", name, o.to_display())) };
+            let s = if name.ends_with("le") { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut raw = b.borrow_mut();
+            if off + 8 > raw.len() { return Err(format!("{} 越界：偏移 {}，长度 {}", name, off, raw.len())); }
+            raw[off..off + 8].copy_from_slice(&s);
+            Ok(Value::Null)
+        }
+        other => Err(format!("bytes 没有方法「{}」", other)),
     }
 }
 

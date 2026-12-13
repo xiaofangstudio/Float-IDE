@@ -115,7 +115,7 @@ export function AboutPage({ onClose }: { onClose: () => void }) {
             <div>
               <h3>Float IDE</h3>
               <div className="about-sub">版本 {VERSION} · 小方工作室 · MIT</div>
-              <div className="about-sub">Copper 语言的官方 IDE —— 写、跑、调，一个窗口里全干完</div>
+
             </div>
           </section>
 
@@ -133,8 +133,7 @@ export function AboutPage({ onClose }: { onClose: () => void }) {
               )}
             </div>
             <div className="set-hint">
-              绿色版没有安装程序，系统不会自动认识 .co。点一下就把当前程序挂成 .co / .cw 的打开方式（只写当前用户，不需要管理员），
-              图标和双击打开都会恢复。程序挪了位置要再点一次。
+              绿色版没有安装程序，系统不会自动认识 .co / .cw
             </div>
             {assocMsg && <div className="set-hint">{assocMsg}</div>}
           </section>
@@ -163,7 +162,7 @@ export function AboutPage({ onClose }: { onClose: () => void }) {
               <div>
                 <h3>Copper</h3>
                 <div className="about-sub">原 CW Script · 源文件扩展名 .co</div>
-                <div className="about-sub">Copper {copperVersion === '—' ? '' : copperVersion} · 一门行式脚本语言，铜的流动性是它的名字来源</div>
+                <div className="about-sub">Copper {copperVersion === '—' ? '' : copperVersion}</div>
               </div>
             </div>
             <p>

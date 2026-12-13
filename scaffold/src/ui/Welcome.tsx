@@ -190,7 +190,7 @@ function LearnPage({ onClose }: { onClose: () => void }) {
       <div className="learn-page-head">
         <button className="btn" onClick={onClose}>← 返回欢迎页</button>
         <span className="tool-grow" />
-        <span className="learn-page-hint">打开工程后按 Ctrl+Shift+H 随时回到这里</span>
+
       </div>
       <div className="learn-page-body">
         <TutorialPage
@@ -377,7 +377,7 @@ export function Welcome({ onOpenProject, onOpenFile }: {
               ))}
             </div>
 
-            <div className="wc-tip">F5 运行 · F6 调试 · Ctrl+S 保存 · Ctrl+Shift+P 命令面板</div>
+
           </div>
           {busy && <div className="wc-busy">{busy}</div>}
           {err && (

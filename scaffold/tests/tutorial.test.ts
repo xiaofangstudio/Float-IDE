@@ -19,8 +19,9 @@ function norm(s: string): string {
   return s.replace(/\r\n/g, '\n').replace(/\s+$/g, '');
 }
 
-/* 需要宿主能力（桌面版才有）的示例：浏览器/Node 里跑不了，跳过并记下来 */
-const NEEDS_HOST = /(readfile|writefile|appendfile|hasfile|fetch\(|post\(|net\.|os\.(readfile|writefile|appendfile|hasfile|listdir|makedir|removedir|removefile|renamefile|copyfile|mtime|filesize|exists|isfile|isdir|getenv|setenv|runcmd|pid|args|tempdir|homedir|chdir|cwd|exit)|ui\.(menu|input))/;
+/* 需要宿主能力（桌面版才有）的示例：浏览器/Node 里跑不了，跳过并记下来。
+ * cmo / cogame 要开窗、要 ffmpeg，Rust 内核才有这两个命名空间。 */
+const NEEDS_HOST = /(cmo\.|cogame\.|readfile|writefile|appendfile|hasfile|fetch\(|post\(|net\.|os\.(readfile|writefile|appendfile|hasfile|listdir|makedir|removedir|removefile|renamefile|copyfile|mtime|filesize|exists|isfile|isdir|getenv|setenv|runcmd|pid|args|tempdir|homedir|chdir|cwd|exit)|ui\.(menu|input))/;
 
 async function main(): Promise<void> {
   for (const ch of CHAPTERS) {

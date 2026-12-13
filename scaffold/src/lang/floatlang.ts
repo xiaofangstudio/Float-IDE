@@ -1,6 +1,6 @@
 import * as monaco from 'monaco-editor';
 import { INSTRUCTIONS, SPECIAL_VARS, KEYWORDS, TYPE_WORDS, SNIPPETS, BUILTIN_METHODS, LANG_ID } from './spec';
-import { buildCompletions, capCompletions, completionPosition, visibleCompletions, type CompletionKind } from './completions';
+import { buildCompletions, capCompletions, collectAliases, completionPosition, visibleCompletions, type CompletionKind } from './completions';
 import { contextAt } from './context';
 import { isTauriEnv } from '../core/tauri';
 import { loadSettings, SETTINGS_EVENT } from '../ui/settings';
@@ -462,6 +462,7 @@ function registerCompletion(): void {
         word: word.word,
         analysis: a,
         context: ctx,
+        aliases: collectAliases(allLines.join('\n')),
         position: completionPosition(lineBefore, word.word),
         scopeVars,
         /* 光标之前才存在的变量参与候选；后面才声明的先不列（候选少一半，也不用每键重排） */

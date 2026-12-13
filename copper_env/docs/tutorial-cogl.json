@@ -1,0 +1,372 @@
+{
+  "chapters": [
+    {
+      "id": "cogl-intro",
+      "title": "COGL：显式图形",
+      "icon": "🎛",
+      "summary": "资源是句柄、命令是 draw、同步默认自动；一帧到底发生了什么",
+      "sections": [
+        {
+          "id": "cogl-intro-why",
+          "title": "它跟 COGAME 不是一回事",
+          "lead": "COGAME 是「我要一个精灵」，COGL 是「我要这条管线、这张网格、这次绘制」。",
+          "paras": [
+            "COGL 只认四样东西：管道（怎么画）、网格（画什么形状）、纹理（贴什么图）、矩阵（摆在哪）。再加一个命令缓冲（这一帧画几次）。没有场景树、没有节点、没有自动排序——全部由你决定，也意味着没有任何一层在偷偷花你的时间。",
+            "绝大多数游戏不用直接写 COGL：COGAME2 / COGAME3 就是建在它上面的。但你想要自定义渲染顺序、后处理、或者只是想知道底下在干什么，就从这里开始。",
+            "为什么有两个 COGAME：旧的那个（import cogame）是上一代接口，保留是为了不弄坏老工程；新工程一律用 cogame2 / cogame3，句柄、颜色、坐标系都跟 COGL 对齐，混用同一个纹理不会有问题。",
+            "写法和 OpenGL 一个思路，但不用背 GL_ 常量、不用管绑定槽位、不用手动同步。导入就一句 import cogl as g。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\ng.open(960, 540, \"第一帧\")\nwhile g.running() {\n    g.begin()\n    g.clear(color\"101418\")\n    g.end()\n}",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "g.end() 做完三件事：跑光栅、推到窗口、处理窗口消息。返回值是false 就说明窗口被关了，循环自然退出。"
+            }
+          ]
+        },
+        {
+          "id": "cogl-intro-frame",
+          "title": "一帧的五个阶段",
+          "lead": "录制 → 清屏 → 顶点变换与裁剪 → 按屏幕带并行光栅 → 呈现。",
+          "paras": [
+            "begin() 清空命令缓冲，之后每次 draw 只是往缓冲里塞一条记录，不碰像素。这段是纯数据操作，几万条也就是几毫秒。",
+            "end() 才真正干活：先按命令顺序做顶点变换、近远平面裁剪、投影到屏幕，把三角形按 32 行一条的横带分桶；然后每条带一条线程扫自己那片像素，各写各的颜色和深度，全程不加锁。",
+            "所以 draw 的数量几乎只受「顶点变换 + 分桶」影响，像素成本取决于画面覆盖面积——重叠越少越快。这也是为什么体素游戏要把一整块区块合并成一张网格。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\ng.open(960, 540, \"统计\")\nm = g.mesh()\ng.quad(m, -1, -1, 2, 2)\np = g.pipe(\"flat\")\ncam = g.ortho(-4, 4, 4, -4, -1, 1)\n\ng.begin()\ng.clear(color\"0b0f14\")\nfor i in range(1000) {\n    g.draw(p, m, g.mul(cam, g.trans(i % 40 - 20, i / 40 - 12, 0)), 0)\n}\ng.end()\nst = g.stats()\nprint(str(st[\"draws\"]) + \" draws, \" + str(st[\"tris\"]) + \" tris, \" + str(st[\"ms\"]) + \" ms\")",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "cogl-intro-caps",
+          "title": "先问设备能干什么",
+          "paras": [
+            "g.caps() 返回一个字典：backend（现在跑的是哪套后端）、threads（光栅用几条线程）、max_texture、以及几个能力开关。写依赖特性的代码之前先看一眼，别在弱机上开不可能的东西。",
+            "g.threads(n) 可以手动改光栅线程数。老机器上留 2 条往往比全开更稳，因为渲染线程和游戏逻辑在抢同一个 CPU。",
+            "g.size() 是当前画布尺寸，g.frames() 是已经画过多少帧——计时、做动画曲线都用得上。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\nc = g.caps()\nprint(c[\"backend\"] + \" / \" + str(c[\"threads\"]) + \" threads\")\ng.threads(4)",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "warn",
+              "text": "backend 现在报的是 soft-tile（多线程软件光栅）。换成 GPU 后端时这个字符串会变，但你的代码一行都不用改。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cogl-res",
+      "title": "资源：网格、纹理、管道",
+      "icon": "🧱",
+      "summary": "顶点怎么录、贴图怎么进显存、管道决定画得像不像",
+      "sections": [
+        {
+          "id": "cogl-res-mesh",
+          "title": "网格是一串顶点加一串索引",
+          "lead": "像 OpenGL 那样用状态机录顶点：先摆位置，再给 UV 和颜色，最后 emit。",
+          "paras": [
+            "m = g.mesh() 拿一个空网格。pos(m, x, y, z) 设当前顶点的位置，uv(m, u, v) 设纹理坐标，rgba(m, r, g, b, a) 设顶点色（0..1），normal(m, nx, ny, nz) 设法线，emit(m) 把它推进去并返回索引。",
+            "这三个设置是「粘」的：设一次，后面每个 emit 都带着，直到你改。录一片同色方块就只写一次 rgba。",
+            "tri(m, a, b, c) 加一个三角形索引。不写索引也能画——网格会按顶点顺序三个一组当成三角形。",
+            "常用形状有现成的：quad 加一个四边形、cube 加一个立方体（六面独立法线和 UV）、mesh_data 直接灌一段扁平数组（每 12 个数一个顶点）。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\nm = g.mesh()\ng.rgba(m, 1.0, 0.6, 0.2, 1.0)\ng.uv(m, 0, 0)\ng.pos(m, -1, -1, 0)\na = g.emit(m)\ng.uv(m, 1, 0)\ng.pos(m, 1, -1, 0)\nb = g.emit(m)\ng.uv(m, 1, 1)\ng.pos(m, 1, 1, 0)\nc = g.emit(m)\ng.tri(m, a, b, c)",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "tip",
+              "text": "网格建一次就能一直用。每帧重建网格是常见的新手浪费——除非它就是会变（比如 2D 的精灵批）。"
+            }
+          ]
+        },
+        {
+          "id": "cogl-res-tex",
+          "title": "纹理：一张图就是一个句柄",
+          "paras": [
+            "g.texture(path\"res/图.png\") 读文件、解码、转成 0xAARRGGBB 放进显存，返回句柄。PNG、JPG、BMP 都认，没装解码器时会退回 ffmpeg。",
+            "g.texture_solid(color\"ff8800\") 生成 1×1 纯色纹理，画纯色面片时比顶点色更省事。g.texture_size(h) 查尺寸，g.texture_free(h) 释放。",
+            "纹理坐标是 0..1，左上角是 (0,0)。采样默认双线性，要像素风就把管道的 bilinear 关掉。"
+          ],
+          "codes": [
+            {
+              "code": "tex = g.texture(path\"res/atlas.png\")\nw = g.texture_size(tex)\nprint(str(w[0]) + \"x\" + str(w[1]))",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "cogl-res-pipe",
+          "title": "管道：四件套决定画出来的样子",
+          "lead": "flat 纯色、tex 贴图、lit 光照、texlit 贴图加光照。",
+          "paras": [
+            "g.pipe(\"texlit\") 返回管道句柄。管道里记着：要不要背面剔除、要不要深度测试、要不要写深度、要不要混合、采样是否双线性、整体色调。",
+            "g.pipe_set(p, \"cull\", true) 开背面剔除（默认关，因为 2D 四边形经常正反都看）；\"blend\" 开半透明；\"depth\" 关掉深度测试就变成画家算法；\"tint\" 给整体乘一个颜色。",
+            "半透明的正确顺序是「远到近画」——不开深度写的时候，谁后画谁在上面。COGL 不会替你排序，因为排序本身就要花时间，很多场景其实不需要。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\np = g.pipe(\"texlit\")\ng.pipe_set(p, \"cull\", true)\n\nglass = g.pipe(\"tex\")\ng.pipe_set(glass, \"blend\", true)\ng.pipe_set(glass, \"depth_write\", false)",
+              "lang": "copper"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cogl-math",
+      "title": "矩阵与相机",
+      "icon": "📐",
+      "summary": "16 个数一个句柄，乘法顺序就是「先做什么」",
+      "sections": [
+        {
+          "id": "cogl-math-basic",
+          "title": "四个矩阵就够开局",
+          "paras": [
+            "g.ident() 单位阵；g.trans(x,y,z) 平移；g.rot(ax,ay,az, deg) 绕轴转；g.scale(x,y,z) 缩放。四个都是句柄（整数），不是列表——传列表每帧解析几百个浮点太贵。",
+            "g.mul(a, b) 返回 a×b。顺序很重要：顶点先被右边的矩阵作用，再被左边的。所以 model 要写在右边，相机和投影在左边。",
+            "g.mat_get(h) 把 16 个数取回成列表（列主序），调试、存盘、或者自己算特殊变换时用得上。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\nm = g.mul(g.trans(2, 0, 0), g.rot(0, 1, 0, 45))\nprint(g.mat_get(m))",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "warn",
+              "text": "帧内新建的矩阵句柄在 end() 之后会被回收（Cmd 里已经拷了副本）。跨帧使用的相机矩阵要在 begin() 之前建好。"
+            }
+          ]
+        },
+        {
+          "id": "cogl-math-camera",
+          "title": "透视、正交、看哪",
+          "paras": [
+            "g.persp(fovy, aspect, near, far)：fovy 是垂直视角（度），aspect 一般是 宽/高，near/far 是能看见的最近最远距离。near 别给 0.0001，深度精度会烂掉。",
+            "g.ortho(l, r, b, t, n, f)：2D 和阴影用。要「原点在左上、Y 向下」，就写 ortho(0, w, h, 0, -1, 1)。",
+            "g.look(ex,ey,ez, ax,ay,az, ux,uy,uz)：相机在哪、看哪、头顶朝哪。up 默认 (0,1,0)，俯视到正上方时要换一个，否则会翻转。",
+            "投影 × 视图 就是「相机矩阵」，一般每帧算一次，所有 draw 共用。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\nproj = g.persp(60, 16 / 9, 0.1, 500)\nview = g.look(0, 3, 8, 0, 0, 0, 0, 1, 0)\ncam = g.mul(proj, view)",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "cogl-math-clip",
+          "title": "近平面裁剪：以前会整片消失的地方",
+          "lead": "三角形跨过相机平面时，要裁掉一半再画，不能整片丢掉。",
+          "paras": [
+            "相机后面的顶点投影出来是翻的，直接画会糊满屏幕；整片丢掉又会让贴着墙时墙突然消失。正确做法是在裁剪空间里把三角形按 z+w>0（近）和 w-z>0（远）切开，剩下的多边形再重新三角化。",
+            "COGL 在顶点阶段就做完了这件事，stats 里的 clipped 是「整片都在相机后被丢掉」的数量——它一直涨说明你的模型在相机背后，不是渲染坏了。",
+            "自己写渲染器时最容易漏的就是这一步，症状是「走到墙边，墙没了」。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\nst = g.stats()\nprint(\"被裁掉 \" + str(st[\"clipped\"]) + \" 片\")",
+              "lang": "copper"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cogl-draw",
+      "title": "绘制与深度",
+      "icon": "🖌",
+      "summary": "draw 的四个参数、深度怎么判、颜色怎么混",
+      "sections": [
+        {
+          "id": "cogl-draw-call",
+          "title": "g.draw(管道, 网格, 矩阵, 纹理)",
+          "paras": [
+            "四个参数按位置给：第一个管道句柄，第二个网格句柄，第三个模型矩阵（或 模型×相机 的完整 mvp），第四个纹理句柄（不贴图给 0）。",
+            "一次 draw 就是一条命令。同样的网格换个矩阵再 draw 一次就是第二个物体——这就是「实例化」最朴素的写法，几万个方块也就是几万条命令。",
+            "要在画之前改管道参数？改的是句柄本身，之前录进缓冲的命令已经带着当时的值，所以放心改。"
+          ],
+          "codes": [
+            {
+              "code": "g.begin()\ng.clear(color\"87ceeb\")\ng.draw(p, cube, g.mul(cam, g.trans(0, 0, 0)), 0)\ng.draw(p, cube, g.mul(cam, g.trans(2, 0, 0)), 0)\ng.end()",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "cogl-draw-depth",
+          "title": "深度：0 近 1 远",
+          "paras": [
+            "开了 depth_test 的管道，像素只有在比已有深度更近时才写。默认深度写开、测试开，所以不透明物体随便怎么排序都对。",
+            "半透明物体要关掉 depth_write、开 blend，并且从远到近画。混在一起会出现「玻璃后面的东西被玻璃挡掉」。",
+            "g.clear 会同时把深度清成最远。只清颜色不清深度是有意为之的用法很少，但真要就自己控制。"
+          ],
+          "tips": [
+            {
+              "kind": "note",
+              "text": "深度是 32 位浮点，near 给太小会让远处两个面互相闪（z-fighting）。near/far 的比例控制在 1:1000 以内最稳。"
+            }
+          ]
+        },
+        {
+          "id": "cogl-draw-color",
+          "title": "颜色：6 位不透明，8 位带 alpha",
+          "paras": [
+            "color\"101820\" 是 #RRGGBB，自动补成不透明；color\"80ff0000\" 是 #AARRGGBB，alpha 在前。也可以直接给整数 0xAARRGGBB。",
+            "顶点色乘纹理再乘管道 tint，三层相乘。想让贴图变暗就调顶点色，想整体染色就调 tint，不要改贴图本身。",
+            "颜色字符串在编译期就变成整数了，运行时没有解析成本。"
+          ],
+          "codes": [
+            {
+              "code": "g.clear(color\"101418\")\ng.pipe_set(p, \"tint\", color\"ffcc88\")\ng.draw(p, m, cam, tex)",
+              "lang": "copper",
+              "snippet": true
+            }
+          ]
+        },
+        {
+          "id": "cogl-draw-blend",
+          "title": "混合：发光和阴影只差一个模式",
+          "lead": "管道开了混合之后，还能选怎么混：over 是普通透明，add 是加色（越叠越亮），mul 是正片叠底（越叠越暗）。",
+          "paras": [
+            "g.pipe_set(管道, \"blend\", \"add\") 做加色：火光、爆炸、激光、UI 高光都这么来，黑色等于不画，叠几层就自然烧白。",
+            "g.pipe_set(管道, \"blend\", \"mul\") 做正片叠底：阴影、染色玻璃、地面暗部。灰度 0.5 的 mul 贴图盖下去，底图整体暗一半。",
+            "g.pipe_set(管道, \"blend\", \"none\") 关混合；g.pipe_set(管道, \"nearest\", true) 关双线性，像素画放大才是硬边。",
+            "加色和正片叠底都按 src 的 alpha 当强度：alpha 0 完全不改底色，alpha 1 全量叠上。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\ng.offline(64, 64)\nmvp = g.ortho(0, 64, 64, 0, -1, 1)\n\np = g.pipe(\"flat\")\ng.pipe_set(p, \"blend\", \"add\")\ng.pipe_set(p, \"depth\", false)\ng.pipe_set(p, \"depth_write\", false)\nm = g.mesh()\ng.rgba(m, 1.0, 0.0, 0.0, 0.5)\ng.quad(m, 0, 0, 64, 64)\n\ng.begin()\ng.clear(color\"000000\")\ng.draw(p, m, mvp, 0)\ng.draw(p, m, mvp, 0)\ng.end()\n\nq = g.stats()\nprint(\"draws\", q[\"draws\"])",
+              "lang": "copper"
+            }
+          ],
+          "tips": [
+            {
+              "kind": "warn",
+              "text": "开混合的管道一定要把深度写入关掉（blend 与 depth_write 同时开会把后面的东西挡掉），半透明物体还得从远到近排。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cogl-perf",
+      "title": "性能：draw 数和像素数",
+      "icon": "⚡",
+      "summary": "5 万 draw 的实测口径、批处理、什么时候该合并网格",
+      "sections": [
+        {
+          "id": "cogl-perf-budget",
+          "title": "两个预算：命令数 和 像素数",
+          "lead": "同一台机器，5 万个不重叠小方块 15 ms；5 万个糊在一起的方块 1000 ms。差在像素。",
+          "paras": [
+            "命令成本 ≈ 每条 draw 的顶点变换 + 分桶，跟画多大无关。960×540 下 5 万条 draw、10 万三角形、每条 2 个三角形，实测最好成绩 15.5 ms——刚好卡在 60fps 预算里。",
+            "像素成本 ≈ 覆盖面积 × 重叠层数。半透明和关深度写的重叠最贵，因为每个像素都要混合、都不能提前退出。",
+            "所以优化顺序永远是：先减少重叠和过度绘制，再减少 draw 数，最后才想 shader 里的那几条指令。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\nst = g.stats()\nprint(str(st[\"ms\"]) + \" ms / \" + str(st[\"fps\"]) + \" fps\")",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "cogl-perf-batch",
+          "title": "合并网格：体素游戏的关键一招",
+          "paras": [
+            "一个 16×16×16 的区块，逐方块画是 4096 条 draw；合并成一张网格（相邻面不生成）通常只剩几百个面、一条 draw。这不是优化，这是体素游戏能不能跑的分界线。",
+            "COGAME3 的 d3.voxels 就是干这个的：给它一串 (x,y,z,1)，它返回一张已经剔掉内部面的网格。改一个方块就重建那一个区块的网格，别整张重建。",
+            "静态场景（房子、树、地形）都该合并；会动的（角色、掉落物）才逐个体 draw。"
+          ],
+          "codes": [
+            {
+              "code": "import cogame3 as d3\n\ncells = []\nfor x in range(16) {\n    for z in range(16) {\n        cells.push(x)\n        cells.push(0)\n        cells.push(z)\n        cells.push(1)\n    }\n}\nchunk = d3.voxels(cells)",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "cogl-perf-thread",
+          "title": "线程数不是越多越好",
+          "paras": [
+            "光栅按屏幕带分给多条线程，每帧临时起线程、画完就收。4 核机器给 4 条；如果游戏逻辑也在跑，给 2~3 条反而帧时间更稳。",
+            "g.threads(n) 随时可改。笔记本插电和用电池可以给不同值。",
+            "别在渲染线程里做游戏逻辑（比如在 band 里改世界）——那是数据竞争，COGL 的线程只碰像素。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cogl-debug",
+      "title": "调试与出图",
+      "icon": "🔍",
+      "summary": "离屏渲染、存图、统计、常见画面问题的对照表",
+      "sections": [
+        {
+          "id": "cogl-debug-offline",
+          "title": "不开窗口也能画",
+          "lead": "g.offline(w, h) 之后所有绘制照常，只是不显示。",
+          "paras": [
+            "离屏模式用来做截图工具、素材生成、CI 里跑渲染测试。g.snapshot(path\"out.bmp\") 把当前像素存成 32 位 BMP，g.save 存当前缓冲（不重画）。",
+            "注意 snapshot 存的是「上一次 end 之后」的画面。要保证是最新的，就在 end 之后立刻存。",
+            "离屏也一样走多线程光栅，性能和开窗口一致。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\ng.offline(640, 360)\np = g.pipe(\"lit\")\nm = g.cube(1)\ng.begin()\ng.clear(color\"101418\")\ng.draw(p, m, g.mul(g.persp(60, 16/9, 0.1, 50), g.look(3, 2, 3, 0, 0, 0, 0, 1, 0)), 0)\ng.end()\ng.snapshot(path\"out.bmp\")",
+              "lang": "copper"
+            }
+          ]
+        },
+        {
+          "id": "cogl-debug-symptoms",
+          "title": "画面不对时先查这五条",
+          "paras": [
+            "全黑：clear 之后有没有 draw？管道的 mesh 句柄对不对？相机是不是在物体背后（看 stats 的 clipped）？",
+            "上下颠倒：投影用的是 +Y 朝上，屏幕是 +Y 朝下，翻转由渲染器统一处理；如果你自己拼了正交矩阵，注意 ortho(0,w,h,0) 这种「底大于顶」的写法。",
+            "模型不见了：near 太大、far 太小、或者矩阵乘法顺序反了（相机乘到了模型右边）。",
+            "面是黑的：lit 管道需要法线，法线全是 0 就只剩环境光。cube 自带法线，自己录的网格要 normal()。",
+            "闪：两个面深度几乎一样（z-fighting），把 near 调大或把物体挪开一点。"
+          ]
+        },
+        {
+          "id": "cogl-debug-metrics",
+          "title": "stats 里每个数都有人管",
+          "paras": [
+            "draws 是这一帧提交的绘制数，tris 是实际送进光栅的三角形数（裁剪后的），verts 是顶点总数，clipped 是被整片丢掉的，ms 是这一帧渲染耗时，fps 是它的倒数。",
+            "tris 远小于 draws×每网格三角形数，说明大量三角形被屏幕外剔除了，正常。clipped 一直涨说明相机方向有问题。",
+            "把 ms 打到屏幕上做调试 HUD 是常规做法：s.text(str(st[\"ms\"]), 8, 8, 14, color\"00ff88\")。"
+          ],
+          "codes": [
+            {
+              "code": "import cogl as g\n\nst = g.stats()\nprint(\"draws=\" + str(st[\"draws\"]) + \" tris=\" + str(st[\"tris\"]) + \" ms=\" + str(st[\"ms\"]))",
+              "lang": "copper"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

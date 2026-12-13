@@ -24,10 +24,13 @@ pub mod builtins;
 pub mod cancel;
 /// CMO（Copper Motion）：场景 → MP4。图形底座只在 Windows 上编。
 #[cfg(windows)]
+pub mod cogl;
 pub mod cmo;
 /// COGAME 2D：窗口 + 帧循环 + 输入。
 #[cfg(windows)]
 pub mod cogame;
+pub mod cogame2;
+pub mod cogame3;
 /// Windows 原生绘制底座（窗口 / DIB / GDI / ffmpeg 管道）。
 #[cfg(windows)]
 pub mod gfx;
@@ -44,12 +47,14 @@ pub mod bytecode;
 pub mod error;
 pub mod host;
 pub mod import;
+pub mod jit;
 pub mod limits;
 pub mod macros;
 pub mod packages;
 pub mod parser;
 pub mod sema;
 pub mod stdlib;
+pub mod tags;
 pub mod token;
 pub mod value;
 pub mod vm;

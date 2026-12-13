@@ -228,7 +228,7 @@ export function GitPanel({ projectDir, onOpenDiff, onChanged }: Props) {
       <div className="explorer">
         <div className="explorer-head"><span>源代码管理</span></div>
         <div className="explorer-body">
-          <p className="muted" style={{ lineHeight: 1.8 }}>此工程还不是 Git 仓库。初始化后即可进行暂存、提交、分支与推送。</p>
+          <p className="muted">不是 Git 仓库</p>
           <button className="btn primary" style={{ width: '100%' }} onClick={() => void initRepo()}>初始化仓库</button>
           {msg && <div className="git-msg">{msg}</div>}
         </div>
@@ -274,7 +274,7 @@ export function GitPanel({ projectDir, onOpenDiff, onChanged }: Props) {
       </div>
 
       <div className="explorer-body">
-        {total === 0 && <div className="muted" style={{ padding: '8px 4px' }}>工作区干净，没有待提交的更改。</div>}
+        {total === 0 && <div className="muted" style={{ padding: '8px 4px' }}>工作区干净</div>}
 
         {staged.length > 0 && (
           <>

@@ -1470,7 +1470,7 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
     { id: 'copper-build', title: '编成原生 exe（用环境里的 Copper 编译器）', run: () => void doCopperBuild() },
     { id: 'clear', title: '清空控制台', run: () => setLines([]) },
     { id: 'exit', title: '关闭工程，返回欢迎页', run: () => { doStop(); onExit(); } },
-    { id: 'tutorial', title: '学习中心（Copper 教程）', hint: 'Ctrl+Shift+H', run: () => openTutorial() },
+    { id: 'tutorial', title: '学习中心', hint: 'Ctrl+Shift+H', run: () => openTutorial() },
     { id: 'plugins', title: '插件管理', run: () => openPluginsPage() },
     { id: 'mcp', title: 'MCP 服务器（让外部 AI 用这个工程）', run: () => openMcpPage() },
     ...pluginCommands.map((c) => ({
@@ -1564,7 +1564,7 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
     {
       label: '帮助',
       items: [
-        { label: '学习中心（Copper 教程）', hint: 'Ctrl+Shift+H', run: () => openTutorial() },
+        { label: '学习中心', hint: 'Ctrl+Shift+H', run: () => openTutorial() },
         { sep: true, label: 'h1' },
         { label: '快捷键一览', hint: 'F1', run: () => openShortcutsPage() },
         { label: '偏好设置…', hint: 'Ctrl+Alt+S', run: () => openSettingsPage() },
@@ -1795,7 +1795,7 @@ export function Workspace({ projectDir, initialFile, onOpenTarget, onExit }: Pro
               }}
             />
             <div className="rename-hint">
-              将同时修改 <b>{rename.files}</b> 个文件中的 <b>{rename.count}</b> 处引用（字符串和注释不会被改到）。
+              将同时修改 <b>{rename.files}</b> 个文件中的 <b>{rename.count}</b> 处引用
             </div>
             <div className="rename-actions">
               <button className="btn" onClick={() => setRename(null)}>取消</button>

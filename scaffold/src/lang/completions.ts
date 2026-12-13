@@ -13,7 +13,7 @@ import type { Analysis } from './analyze';
 import type { CursorContext } from './context';
 import { BUILTIN_METHODS, INSTRUCTIONS, KEYWORDS, SNIPPETS, SPECIAL_VARS, TYPE_WORDS } from './spec';
 import { builtinList } from './builtins';
-import { isNamespace } from './stdlib';
+import { isNamespace, stdlibFunctionsOf } from './stdlib';
 
 export type CompletionKind =
   | 'variable' | 'function' | 'class' | 'method' | 'field'
@@ -51,7 +51,20 @@ export type CompletionInput = {
    *  后面才声明的还没轮到用，列出来既没用又要多算一遍排序。 */
   maxLine?: number;
   plugins?: PluginContrib;
+  /** `import cogl as g` 的别名表（别名 → 库名），成员补全靠它认出 `g.` */
+  aliases?: Record<string, string>;
 };
+
+/** 从源码里扫出 `import 库 as 别名`；只认真正的库名，普通模块不管 */
+export function collectAliases(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /^[\t ]*import[\t ]+([A-Za-z_]\w*)[\t ]+as[\t ]+([A-Za-z_\u4e00-\u9fa5]\w*)/gm;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (isNamespace(m[1])) out[m[2]] = m[1];
+  }
+  return out;
+}
 
 const BUILTINS = builtinList();
 
@@ -163,14 +176,25 @@ export function buildCompletions(input: CompletionInput): Completion[] {
   if (input.context.kind === 'member') {
     const target = input.context.object;
     const cls = input.context.cls;
+    /* 别名先还原成真库名：`import cogl as g` 之后写 `g.` 也得有东西补 */
+    const nsName = isNamespace(target) ? target : (input.aliases?.[target] ?? '');
     /* `os.` / `data.` 这种标准库前缀：只列这个库的函数，
      * 不要混进 str/list 的方法（`os.push()` 看着就离谱）。 */
-    if (isNamespace(target)) {
-      const prefix = `${target}.`;
+    if (nsName) {
+      const prefix = `${nsName}.`;
+      let any = false;
       for (const b of BUILTINS) {
         if (!b.name.startsWith(prefix)) continue;
+        any = true;
         push(b.name.slice(prefix.length), 'function', TIER.member, b.sig, b.doc,
           b.sig.slice(b.name.length) || '()');
+      }
+      /* cogl / cogame2 / cogame3 这类「只在桌面版跑」的库没有 TS 侧实现，
+       * 词表在 NAMESPACES 里，这里按词表补，不然打完点什么都没有。 */
+      if (!any) {
+        for (const f of stdlibFunctionsOf(nsName)) {
+          push(f, 'function', TIER.member, `${prefix}${f}(…)`, `\`${prefix}${f}\` · ${nsName} 库（桌面版）`, '()');
+        }
       }
       return out;
     }

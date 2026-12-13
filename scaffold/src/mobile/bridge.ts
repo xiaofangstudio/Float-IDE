@@ -107,8 +107,24 @@ export const mobileApi = {
     return invoke<MProject>('mobile_import_project', { name, code });
   },
 
-  async newFile(project: string, name: string): Promise<MFile> {
-    if (!isTauri()) {
+  /** 文件管理器点 .co 打开：MainActivity 落到 imports/pending.co，这里取走 */
+  async takePendingImport(): Promise<{ name: string; code: string } | null> {
+    if (!isTauri()) return null;
+    return invoke<{ name: string; code: string } | null>('mobile_take_pending_import');
+  },
+
+  /** 状态栏图标明暗跟着主题走 */
+  async setStatusBar(dark: boolean): Promise<void> {
+    if (!isTauri()) return;
+    return invoke<void>('mobile_set_status_bar', { dark });
+  },
+
+  async statusBarHeight(): Promise<number> {
+    if (!isTauri()) return 0;
+    return invoke<number>('mobile_status_bar_height');
+  },
+
+  async newFile(project: string, name: string): Promise<MFile> {    if (!isTauri()) {
       return { name, path: `${project}/${name}`, size: 10 };
     }
     return invoke<MFile>('mobile_new_file', { project, name });
@@ -120,6 +136,38 @@ export const mobileApi = {
       return;
     }
     return invoke<void>('mobile_delete_file', { path });
+  },
+
+  async renameFile(path: string, name: string): Promise<MFile> {
+    if (!isTauri()) {
+      const code = mockSources[path] ?? '';
+      delete mockSources[path];
+      const np = `${path.slice(0, path.lastIndexOf('/'))}/${name}`;
+      mockSources[np] = code;
+      return { name, path: np, size: code.length };
+    }
+    return invoke<MFile>('mobile_rename_file', { path, name });
+  },
+
+  /** 打 zip 到 App 私有 exports/，返回绝对路径（暂不弹系统分享） */
+  async exportZip(path: string): Promise<string> {
+    if (!isTauri()) return '(预览模式不导出)';
+    return invoke<string>('mobile_export_zip', { path });
+  },
+
+  async shareFile(path: string): Promise<boolean> {
+    if (!isTauri()) return false;
+    return invoke<boolean>('mobile_share_file', { path });
+  },
+
+  async listBackups(): Promise<{ name: string; path: string; size: number; project: string }[]> {
+    if (!isTauri()) return [];
+    return invoke<{ name: string; path: string; size: number; project: string }[]>('mobile_list_backups');
+  },
+
+  async restoreBackup(path: string): Promise<MProject> {
+    if (!isTauri()) throw new Error('预览模式不能还原');
+    return invoke<MProject>('mobile_restore_backup', { path });
   },
 
   async renameProject(path: string, name: string): Promise<string> {

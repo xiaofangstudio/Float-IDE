@@ -37,7 +37,30 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
+/* 光标相关的几个调用 windows_sys 里路径分散，这里自己声明，跟窗口句柄一起走 */
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct PtRaw {
+    x: i32,
+    y: i32,
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn ShowCursor(b_show: i32) -> i32;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
+    fn GetCursorPos(p: *mut PtRaw) -> i32;
+    fn ScreenToClient(h: isize, p: *mut PtRaw) -> i32;
+    fn ClientToScreen(h: isize, p: *mut PtRaw) -> i32;
+    fn ClipCursor(r: *const [i32; 4]) -> i32;
+    fn GetClientRect(h: isize, r: *mut [i32; 4]) -> i32;
+}
+
 const DT_CENTER: u32 = 0x0000_0001;
+const WM_RBUTTONDOWN: u32 = 0x0204;
+const WM_RBUTTONUP: u32 = 0x0205;
+const WM_MOUSEWHEEL: u32 = 0x020A;
+const WM_KILLFOCUS: u32 = 0x0008;
 const DT_SINGLELINE: u32 = 0x0000_0020;
 const DT_CALCRECT: u32 = 0x0000_0400;
 
@@ -497,6 +520,15 @@ struct WinState {
     my: i32,
     mdown: bool,
     mclick: bool,
+    /// 右键（放方块）和滚轮
+    rdown: bool,
+    rclick: bool,
+    wheel: f64,
+    /// 光标锁定：FPS 转视角用，锁定后鼠标不动到边上也能一直转
+    locked: bool,
+    /// 锁定态下上次读到的光标位置，用来算增量
+    lock_cx: i32,
+    lock_cy: i32,
 }
 
 thread_local! {
@@ -536,21 +568,44 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             });
             0
         }
-        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MOUSEWHEEL => {
+            if msg == WM_MOUSEWHEEL {
+                // 滚轮：高字是增量，一格 120
+                let d = ((wp >> 16) & 0xFFFF) as i16 as i32;
+                WIN.with(|w| {
+                    if let Some(s) = w.borrow_mut().as_mut() {
+                        s.wheel += d as f64 / 120.0;
+                    }
+                });
+                return 0;
+            }
             let x = (lp & 0xFFFF) as i16 as i32;
             let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
             WIN.with(|w| {
                 if let Some(s) = w.borrow_mut().as_mut() {
-                    s.mx = x;
-                    s.my = y;
+                    // 锁定的时候光标被我们每帧拽回中心，来的坐标不能当视角输入，只用增量通道
+                    if !s.locked {
+                        s.mx = x;
+                        s.my = y;
+                    }
                     if msg == WM_LBUTTONDOWN {
                         s.mdown = true;
                         s.mclick = true;
                     } else if msg == WM_LBUTTONUP {
                         s.mdown = false;
+                    } else if msg == WM_RBUTTONDOWN {
+                        s.rdown = true;
+                        s.rclick = true;
+                    } else if msg == WM_RBUTTONUP {
+                        s.rdown = false;
                     }
                 }
             });
+            0
+        }
+        WM_KILLFOCUS => {
+            // 切走窗口必须松开光标，否则鼠标被锁死在游戏里出不来
+            mouse_lock(false);
             0
         }
         WM_DESTROY => {
@@ -609,6 +664,12 @@ pub fn open_window(w: i32, h: i32, title: &str) -> Result<(), String> {
                 my: 0,
                 mdown: false,
                 mclick: false,
+                rdown: false,
+                rclick: false,
+                wheel: 0.0,
+                locked: false,
+                lock_cx: 0,
+                lock_cy: 0,
             });
         });
         ShowWindow(hwnd, SW_SHOW);
@@ -688,6 +749,99 @@ pub fn mouse_click() -> bool {
             }
         }
         false
+    })
+}
+
+/// 右键是否按住（放方块）
+pub fn mouse_right() -> bool {
+    WIN.with(|w| w.borrow().as_ref().map(|s| s.rdown).unwrap_or(false))
+}
+
+/// 这一帧是否刚按下右键（消费掉）
+pub fn mouse_right_click() -> bool {
+    WIN.with(|w| {
+        if let Some(s) = w.borrow_mut().as_mut() {
+            if s.rclick {
+                s.rclick = false;
+                return true;
+            }
+        }
+        false
+    })
+}
+
+/// 取这帧的滚轮格数（消费掉，正数向上）
+pub fn mouse_wheel() -> f64 {
+    WIN.with(|w| {
+        if let Some(s) = w.borrow_mut().as_mut() {
+            let v = s.wheel;
+            s.wheel = 0.0;
+            return v;
+        }
+        0.0
+    })
+}
+
+/// 锁光标：FPS 转视角必须锁，不然鼠标撞到屏幕边就转不动了。
+/// 锁上以后把光标钉在客户区中心，眼里看到的是它一直在中心，实际位移从增量里读。
+pub fn mouse_lock(on: bool) {
+    WIN.with(|w| {
+        let mut b = w.borrow_mut();
+        let Some(s) = b.as_mut() else { return };
+        if s.locked == on {
+            return;
+        }
+        s.locked = on;
+        unsafe {
+            if on {
+                ShowCursor(0);
+                let mut rc = [0i32; 4];
+                GetClientRect(s.hwnd as isize, &mut rc);
+                let mut c = PtRaw {
+                    x: (rc[2] - rc[0]) / 2,
+                    y: (rc[3] - rc[1]) / 2,
+                };
+                ClientToScreen(s.hwnd as isize, &mut c);
+                SetCursorPos(c.x, c.y);
+                s.lock_cx = c.x;
+                s.lock_cy = c.y;
+                // 夹住，省得切窗口前跑出去
+                let mut s4 = [0i32; 4];
+                GetClientRect(s.hwnd as isize, &mut s4);
+                let mut a = PtRaw { x: s4[0], y: s4[1] };
+                let mut z = PtRaw { x: s4[2], y: s4[3] };
+                ClientToScreen(s.hwnd as isize, &mut a);
+                ClientToScreen(s.hwnd as isize, &mut z);
+                ClipCursor(&[a.x, a.y, z.x, z.y]);
+            } else {
+                ClipCursor(std::ptr::null());
+                ShowCursor(1);
+            }
+        }
+    });
+}
+
+/// 取这帧的鼠标位移（锁定态才有值，消费掉）。
+/// 每帧调一次；不锁的时候返回 (0,0)，走 mouse_pos 的绝对坐标那套。
+pub fn mouse_move() -> (i32, i32) {
+    WIN.with(|w| {
+        let mut b = w.borrow_mut();
+        let Some(s) = b.as_mut() else { return (0, 0) };
+        if !s.locked {
+            return (0, 0);
+        }
+        unsafe {
+            let mut p = PtRaw::default();
+            if GetCursorPos(&mut p) == 0 {
+                return (0, 0);
+            }
+            let dx = p.x - s.lock_cx;
+            let dy = p.y - s.lock_cy;
+            if dx != 0 || dy != 0 {
+                SetCursorPos(s.lock_cx, s.lock_cy);
+            }
+            (dx, dy)
+        }
     })
 }
 

@@ -2,7 +2,7 @@
  * 这几个都是用户明确点名的毛病，任何时候回退都要在这里炸出来。 */
 
 import { analyze } from '../src/lang/analyze';
-import { buildCompletions, capCompletions, completionPosition, visibleCompletions, type Completion } from '../src/lang/completions';
+import { buildCompletions, capCompletions, collectAliases, completionPosition, visibleCompletions, type Completion } from '../src/lang/completions';
 import { contextAt } from '../src/lang/context';
 import { scopeVariables, smartRank, predictNext, trainModel, SmartCorpus, type SmartModel } from '../src/lang/smartComplete';
 
@@ -66,7 +66,7 @@ function compsAt(srcWithCaret: string, word = ''): Completion[] {
   const line = before.split('\n').length;
   const col = idx - before.lastIndexOf('\n');
   const a = analyze('main.cw', src);
-  return buildCompletions({ word, analysis: a, context: contextAt(src, line, col, a) });
+  return buildCompletions({ word, analysis: a, context: contextAt(src, line, col, a), aliases: collectAliases(src) });
 }
 
 function comps(_before: string, word = ''): Completion[] {
@@ -186,6 +186,15 @@ function labels(list: Completion[]): string[] {
   const dataC = compsAt('import data\nprint(data.▮)\n');
   const dl = labels(dataC);
   ok('data. 之后能补 sort/median/avg', dl.includes('sort') && dl.includes('median') && dl.includes('avg'));
+
+  /* 只在桌面版跑的图形库没有 TS 侧实现，词表在 NAMESPACES 里，也得能补 */
+  const glC = compsAt('import cogl as g\nprint(g.▮)\n');
+  const gl = labels(glC);
+  ok('cogl. 之后能补 open/draw/submit 系列', gl.includes('open') && gl.includes('draw') && gl.includes('snapshot'));
+  ok('cogl. 之后不混进 os 的 readfile', !gl.includes('readfile'));
+  const g2C = compsAt('import cogame2 as s\nprint(s.▮)\n');
+  const g2l = labels(g2C);
+  ok('cogame2. 之后能补 sprite_frame/text_box', g2l.includes('sprite_frame') && g2l.includes('text_box'));
 
   const reC = compsAt('import re\nprint(re.▮)\n');
   ok('re. 之后能补 findall/replace', labels(reC).includes('findall') && labels(reC).includes('replace'));
