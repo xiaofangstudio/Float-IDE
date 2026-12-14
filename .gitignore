@@ -82,3 +82,5 @@ scaffold/src-tauri/float-lang/_verified_*/
 
 # ===== 本机 PATH 备份（不随仓库走，清理时也别删）=====
 copper_env/_path_backup_*.txt
+# 环境安装包（走 Release）
+copper_env/installer/*.exe
