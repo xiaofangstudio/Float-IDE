@@ -26,6 +26,8 @@ pub struct Expanded {
     pub line_file: Vec<u16>,
     /// 每一行在**它自己那个文件**里的行号（1 基）
     pub line_local: Vec<u32>,
+    /// `import cogl as g` 的别名表（alias → 内建命名空间）
+    pub aliases: HashMap<String, String>,
 }
 
 /// import 展开的最大嵌套层数（超过就报错，别让递归吃栈）
@@ -42,6 +44,8 @@ struct Expander {
     done: Vec<PathBuf>,
     /// IDE 里"还没存盘"的缓冲区：优先用内存里的内容，免得用户改了库没保存就跑出错
     overlay: HashMap<String, String>,
+    /// `import cogl as g` 里的别名：alias → 内建命名空间
+    aliases: HashMap<String, String>,
 }
 
 /// 把 `import "xxx.cw"` 全部摊平。
@@ -59,29 +63,9 @@ pub fn expand_with(
     base: Option<&Path>,
     overlay: HashMap<String, String>,
 ) -> Result<Expanded, FloatError> {
-    /* `import os` 这种裸名字是**标准库**，不读文件：
-     * 直接把这一行变成空行（行数不变，报错行号照样对得上）。
-     * 标准库函数在解析阶段就收敛成内建名，不需要任何运行时状态。 */
-    let owned;
-    let src = if src.lines().any(|l| {
-        import_path_of(l).map(|t| crate::stdlib::is_namespace(&t)).unwrap_or(false)
-    }) {
-        owned = src
-            .lines()
-            .map(|l| {
-                if import_path_of(l).map(|t| crate::stdlib::is_namespace(&t)).unwrap_or(false) {
-                    ""
-                } else {
-                    l
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        owned.as_str()
-    } else {
-        src
-    };
-
+    /* `import os` / `import cogl as g` 这种是**内建库**，不读文件：
+     * 行本身变成空行（行数不变，报错行号照样对得上），别名记在 aliases 里，
+     * 后面由 tags::expand 在文本上换掉。 */
     let mut ex = Expander {
         out: Vec::new(),
         files: Vec::new(),
@@ -90,6 +74,7 @@ pub fn expand_with(
         stack: Vec::new(),
         done: Vec::new(),
         overlay,
+        aliases: HashMap::new(),
     };
     if let Some(b) = base {
         if let Ok(p) = b.canonicalize() {
@@ -103,6 +88,7 @@ pub fn expand_with(
         files: ex.files,
         line_file: ex.line_file,
         line_local: ex.line_local,
+        aliases: ex.aliases,
     })
 }
 
@@ -134,14 +120,21 @@ impl Expander {
             let local = i as u32 + 1;
             // 只摊平顶格的 import：缩进进函数里的不展开（那是写法错了，交给解析器报错）
             let at_top = !raw.starts_with(|c: char| c.is_whitespace());
-            match if at_top { import_path_of(raw) } else { None } {
-                Some(want) => {
+            match if at_top { import_spec_of(raw) } else { None } {
+                Some((want, alias)) => {
                     // import 这一行留个空行占位：它自己不产生代码，
                     // 但主文件的行号不能因为"这行被替换了"而整体前移
                     self.out.push(String::new());
                     self.line_file.push(fid);
                     self.line_local.push(local);
-                    self.inline(&want, dir, local, name)?;
+                    if crate::stdlib::is_namespace(&want) {
+                        // 内建库：没有文件可摊平，记别名就走
+                        if let Some(a) = alias {
+                            self.aliases.insert(a, want);
+                        }
+                    } else {
+                        self.inline(&want, dir, local, name)?;
+                    }
                 }
                 None => {
                     self.out.push(raw.to_string());
@@ -251,6 +244,11 @@ impl Expander {
 
 /// 一行是不是 import？是就返回要引入的路径
 fn import_path_of(line: &str) -> Option<String> {
+    import_spec_of(line).map(|(p, _)| p)
+}
+
+/// 同上，外加 `as 别名`：`import cogl as g` → ("cogl", Some("g"))。
+fn import_spec_of(line: &str) -> Option<(String, Option<String>)> {
     let t = line.trim_start();
     if t.starts_with('#') || t.starts_with("//") || t.starts_with("--") {
         return None;
@@ -263,11 +261,18 @@ fn import_path_of(line: &str) -> Option<String> {
     let mut s = rest.trim();
     s = s.trim_end_matches(';').trim();
     s = s.trim_start_matches('(').trim_end_matches(')').trim();
-    let s = s.trim_matches('"').trim_matches('\'').trim();
+    let (mut s, alias) = match s.rsplit_once(" as ") {
+        Some((head, tail)) => {
+            let a = tail.trim().trim_matches('"').trim_matches('\'').trim();
+            (head.trim(), if a.is_empty() { None } else { Some(a.to_string()) })
+        }
+        None => (s, None),
+    };
+    s = s.trim_matches('"').trim_matches('\'').trim();
     if s.is_empty() {
         None
     } else {
-        Some(s.to_string())
+        Some((s.to_string(), alias))
     }
 }
 

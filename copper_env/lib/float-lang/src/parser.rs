@@ -899,6 +899,19 @@ impl<'a> ExprParser<'a> {
             }
             TokKind::Str => Ok(self.string_expr(t.text.clone(), span)),
             TokKind::Ident | TokKind::Kw => {
+                // f"…"：Python 风格 f-string 前缀。f 后面紧跟字符串字面量时，
+                // 直接把它当插值文本（等价于不带 f 的 "…{表达式}…"），
+                // 这样 print(f"{x}") 与 print("{x}") 完全一致。
+                // f 本身没有别的合法语义（变量名后接字符串不是表达式），不会误伤。
+                if t.text == "f" {
+                    if let Some(n) = self.toks.get(self.pos) {
+                        if n.kind == TokKind::Str {
+                            let text = n.text.clone();
+                            self.pos += 1;
+                            return Ok(self.string_expr(text, span.clone()));
+                        }
+                    }
+                }
                 // f{项, 项, …}：逗号拼接字面量。不带引号的项当表达式，每项自动转
                 // 显示文本（不用手写 str()）；字符串里的空格原样保留。
                 // 包一层 str() 再用 + 折叠，和 TS 侧同一套 AST 形状。

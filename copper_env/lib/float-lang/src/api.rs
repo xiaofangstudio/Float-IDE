@@ -33,9 +33,11 @@ pub fn prepare_with(
     overlay: std::collections::HashMap<String, String>,
 ) -> FResult<Prepared> {
     let ex = import::expand_with(file, src, base, overlay)?;
+    // 模块别名 / path"…" / color"…"：都是逐行原地换，行数不变
+    let aliased = crate::tags::expand(&ex.source, &ex.aliases);
     // 「换 … 成 …」是纯文本替换，必须在解析之前做完；
     // 它保证行数不变，所以下面这套行号归属表照样有效。
-    let source = crate::macros::expand(file, &ex.source)?;
+    let source = crate::macros::expand(file, &aliased)?;
     Ok(Prepared {
         source,
         files: ex.files,
@@ -126,6 +128,17 @@ pub fn run_from(file: &str, src: &str, base: Option<&Path>) -> FResult<RunOutcom
     vm.run()
 }
 
+/// 命令行跑文件：ask 直接读标准输入（读到 EOF 就报错退出）。
+/// 不开这个的话 ask 一律给空串，`while (…) ask …` 的脚本会在原地空转，
+/// 一个字符都不打印，看起来像「卡死」。
+pub fn run_from_stdin(file: &str, src: &str, base: Option<&Path>) -> FResult<RunOutcome> {
+    crate::host::set_base(base);
+    let chunk = compile_source(file, src, base)?;
+    let mut vm = Vm::new(chunk);
+    vm.set_stdin_mode(true);
+    vm.run()
+}
+
 /// 带预设输入跑：脚本里的 `ask` 依次取用 inputs 里的行。
 pub fn run_source_with_input(src: &str, inputs: Vec<String>) -> FResult<RunOutcome> {
     let base = std::env::current_dir().ok();
@@ -154,11 +167,16 @@ pub fn run_blocking(
     base: Option<&Path>,
     inputs: Vec<String>,
     overlay: std::collections::HashMap<String, String>,
-    input_cb: Box<dyn FnMut(&str) -> String>,
+    input_cb: Box<dyn FnMut(&str, &str) -> String>,
 ) -> FResult<RunOutcome> {
     // 新的一轮开始：清掉上一轮可能留下的"停止"标记
     crate::cancel::clear_stop();
     crate::host::set_base(base);
+    if overlay.is_empty() {
+        if let Some(out) = crate::jit::try_run(file, src, base) {
+            return Ok(out);
+        }
+    }
     let chunk = compile_source_with(file, src, base, overlay)?;
     let mut vm = Vm::new(chunk);
     vm.set_inputs(inputs);

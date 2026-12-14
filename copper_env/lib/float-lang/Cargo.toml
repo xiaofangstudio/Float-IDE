@@ -17,6 +17,23 @@ path = "src/lib.rs"
 aot_debug_int = []
 
 [dependencies]
+cranelift-codegen = "0.138.1"
+cranelift-frontend = "0.138.1"
+cranelift-jit = "0.138.1"
+cranelift-module = "0.138.1"
+cranelift-native = "0.138.1"
+
+# 图形底座（CMO / COGAME）用到的系统 API：窗口、GDI 绘制、键盘、模块句柄。
+# 只在 Windows 上拉，Linux 构建不受影响。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_LibraryLoader",
+  "Win32_Media_Audio",
+] }
 
 [profile.release]
 opt-level = 3

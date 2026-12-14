@@ -5431,7 +5431,6 @@ pub fn str_append_val(v: &mut V, add: &V) -> bool {
 /// 大批量输出（比如游戏刷屏）会慢一个量级。这里攒到 64KB 再写，语义完全一样。
 thread_local! {
     pub static OUTBUF: std::cell::RefCell<String> = std::cell::RefCell::new(String::new());
-    pub static OUTTOTAL: std::cell::Cell<u64> = std::cell::Cell::new(0);
 }
 #[inline(always)]
 pub fn out_line(s: &str) {
@@ -5439,18 +5438,9 @@ pub fn out_line(s: &str) {
         let mut b = b.borrow_mut();
         b.push_str(s);
         b.push('\n');
-        OUTTOTAL.with(|t| t.set(t.get() + s.len() as u64 + 1));
-        // 和 VM 同一条闸门：输出超过 32MB 说明循环里一直在 print，直接停，不把内存吃光
-        OUTTOTAL.with(|t| {
-            if t.get() > 32 * 1024 * 1024 {
-                print!("{}", *b);
-                b.clear();
-                use std::io::Write as _;
-                let _ = std::io::stdout().flush();
-                eprintln!("出错：输出超过 32 MB，停下来了（多半是循环里一直在 print）");
-                std::process::exit(1);
-            }
-        });
+        /* 不设总输出上限：用户明确要求「控制台输出多长都不能被顶」。
+         * 以前这里到 32MB 就 exit(1)，2**100000000 这类结果会被腰斩；
+         * 现在只按 64KB 分块 flush，内存和终端各自承担，不再由语言层截断。 */
         if b.len() >= 65536 {
             print!("{}", *b);
             b.clear();
@@ -5879,6 +5869,7 @@ pub fn method_plain(o: &V, name: &str, args: &[V]) -> Result<V, String> {
         V::Str(s) => str_method(s, name, args),
         V::List(l) => list_method(l, name, args),
         V::Dict(d) => dict_method(d, name, args),
+        V::Bytes(b) => float_lang::builtins::bytes_method(b, name, args),
         other => Err(format!("{} 没有方法「{}」", other.to_display(), name)),
     }
 }
@@ -5894,6 +5885,7 @@ pub fn hof_iter(src: &V) -> Option<Vec<V>> {
     match src {
         V::List(l) => Some(l.borrow().clone()),
         V::Str(s) => Some(s.chars().map(|c| V::string(c.to_string())).collect()),
+        V::Bytes(b) => Some(b.borrow().iter().map(|x| V::Int(*x as i64)).collect()),
         V::Dict(d) => Some(
             d.borrow()
                 .keys()
@@ -6114,10 +6106,19 @@ pub fn build_exe(
         Err(e) => return Err(e.message),
     };
 
-    let st = Command::new(aot_cargo())
-        .args(["build", "--release", "-j", "2"])
+    let mut cmd = Command::new(aot_cargo());
+    cmd.args(["build", "--release", "-j", "2"])
         .env("CARGO_TARGET_DIR", &shared_target)
-        .current_dir(&dir)
+        .current_dir(&dir);
+    /* IDE 是无控制台的 GUI 进程。Windows 默认会给 console 子进程新开黑窗，
+     * cargo / rustc 一跑就闪一堆；stdout/stderr 已经 capture，不需要窗口。
+     * CLI 里设这个标志也只是少开一个没人看的窗。 */
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let st = cmd
         .output()
         .map_err(|e| format!("cargo 起不来（{}）。AOT 需要本机装 Rust 工具链。", e))?;
     if !st.status.success() {
